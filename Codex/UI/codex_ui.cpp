@@ -1904,7 +1904,7 @@ namespace CodexUI
 		// A tab per tier of a recipe that a later building tier remakes, such as
 		// Fabricator Tier 1 and Tier 2. Picking a tab selects that tier's
 		// recipe, and `info` follows, so the rest of the page shows it.
-		void RenderRecipeTierTabs(IModLoaderImGui* imgui, CodexRecipes::RecipeInfo& info)
+		void RenderRecipeTierTabs(IModLoaderImGui* imgui, std::shared_ptr<const CodexRecipes::RecipeInfo>& info)
 		{
 			// The tiers of the recipe on show, lowest first, and the recipe the
 			// tabs last agreed on: any other selection came from elsewhere.
@@ -1919,7 +1919,7 @@ namespace CodexUI
 				{
 					for (const CodexRecipes::RecipeInfo& other : catalogue->recipes)
 					{
-						if (other.displayName == info.displayName)
+						if (other.displayName == info->displayName)
 							tiers.emplace_back(other.minTier, other.nativeRecipe);
 					}
 				}
@@ -1929,7 +1929,7 @@ namespace CodexUI
 
 			const bool select = shown != g_selectedNativeRecipe;
 			void* picked = nullptr;
-			imgui->PushIDStr(info.displayName.c_str());
+			imgui->PushIDStr(info->displayName.c_str());
 			if (imgui->BeginTabBar("##recipe_tiers", 0))
 			{
 				for (const auto& tier : tiers)
@@ -1951,29 +1951,32 @@ namespace CodexUI
 
 			// A selection asked for this frame shows on the next one, so the tab
 			// reported now is still the old one.
-			CodexRecipes::RecipeInfo other;
-			if (!select && picked && picked != g_selectedNativeRecipe && CodexRecipes::FindByNativeRecipe(picked, other))
+			if (!select && picked && picked != g_selectedNativeRecipe)
 			{
-				g_selectedNativeRecipe = picked;
-				info = std::move(other);
+				if (auto other = CodexRecipes::FindByNativeRecipe(picked))
+				{
+					g_selectedNativeRecipe = picked;
+					info = std::move(other);
+				}
 			}
 			shown = g_selectedNativeRecipe;
 		}
 
 		void RenderRecipeTab(IModLoaderImGui* imgui)
 		{
-			CodexRecipes::RecipeInfo info;
-			if (!g_selectedNativeRecipe || !CodexRecipes::FindByNativeRecipe(g_selectedNativeRecipe, info))
+			std::shared_ptr<const CodexRecipes::RecipeInfo> info =
+				CodexRecipes::FindByNativeRecipe(g_selectedNativeRecipe);
+			if (!info)
 			{
 				imgui->TextDisabled("No recipe selected. Search for one, or pick a building in the Buildings tab.");
 				return;
 			}
 
-			const bool pinned = IsPinned(info.nativeRecipe);
+			const bool pinned = IsPinned(info->nativeRecipe);
 			const bool canPin = !pinned && HasFreePinSlot();
 			imgui->BeginDisabled(!canPin);
 			if (imgui->SmallButton(pinned ? "Pinned" : "Pin"))
-				PinRecipe(imgui, info.nativeRecipe);
+				PinRecipe(imgui, info->nativeRecipe);
 			imgui->EndDisabled();
 			if (!pinned && !canPin)
 				imgui->SetItemTooltip(PinRefusedTip(PinVerdict::Full));
@@ -1981,27 +1984,27 @@ namespace CodexUI
 				imgui->SetItemTooltip("Keep this recipe on screen while you play. Right-click an item to pin its recipe.");
 
 			imgui->SameLine(0.0f, -1.0f);
-			RenderLaunchPlannerButton(imgui, info);
-			RenderGoToItemButton(imgui, info.output.uniqueItemName);
+			RenderLaunchPlannerButton(imgui, *info);
+			RenderGoToItemButton(imgui, info->output.uniqueItemName);
 
 			imgui->SameLine(0.0f, 12.0f);
-			imgui->SeparatorText(info.displayName.c_str());
+			imgui->SeparatorText(info->displayName.c_str());
 
-			if (info.hasTierVariants)
+			if (info->hasTierVariants)
 				RenderRecipeTierTabs(imgui, info);
 
 			// "Made in: Fabricator (Tier 1), Fabricator (Tier 2)" - each
 			// building is a link into the building browser.
 			imgui->Text("Made in:");
-			for (size_t i = 0; i < info.buildings.size(); ++i)
+			for (size_t i = 0; i < info->buildings.size(); ++i)
 			{
-				const CodexRecipes::BuildingRef& building = info.buildings[i];
+				const CodexRecipes::BuildingRef& building = info->buildings[i];
 				imgui->SameLine(0.0f, i == 0 ? 6.0f : 0.0f);
 				imgui->PushIDInt(static_cast<int>(i));
 				if (imgui->TextLink(building.label.c_str()))
 					OpenBuilding(building.groupName, building.tier);
 				imgui->PopID();
-				if (i + 1 < info.buildings.size())
+				if (i + 1 < info->buildings.size())
 				{
 					imgui->SameLine(0.0f, 0.0f);
 					imgui->Text(", ");
@@ -2009,8 +2012,8 @@ namespace CodexUI
 			}
 
 			char line[256];
-			if (info.buildTimeSeconds > 0.0f)
-				snprintf(line, sizeof(line), "Craft time: %.1fs  (%.1f/min)", info.buildTimeSeconds, info.outputsPerMinute);
+			if (info->buildTimeSeconds > 0.0f)
+				snprintf(line, sizeof(line), "Craft time: %.1fs  (%.1f/min)", info->buildTimeSeconds, info->outputsPerMinute);
 			else
 				snprintf(line, sizeof(line), "Craft time: unknown");
 			imgui->Text(line);
@@ -2027,19 +2030,19 @@ namespace CodexUI
 				imgui->TableNextRow(0, 0.0f);
 
 				imgui->TableNextColumn();
-				if (info.inputs.empty())
+				if (info->inputs.empty())
 					imgui->TextDisabled("(none)");
-				for (size_t i = 0; i < info.inputs.size(); ++i)
+				for (size_t i = 0; i < info->inputs.size(); ++i)
 				{
-					const CodexRecipes::RecipeItemRef& input = info.inputs[i];
-					const float rate = info.buildTimeSeconds > 0.0f
-						? (static_cast<float>(input.count) / info.buildTimeSeconds) * 60.0f
+					const CodexRecipes::RecipeItemRef& input = info->inputs[i];
+					const float rate = info->buildTimeSeconds > 0.0f
+						? (static_cast<float>(input.count) / info->buildTimeSeconds) * 60.0f
 						: 0.0f;
 					RenderItemRow(imgui, input, iconSize, rate, false, static_cast<int>(i));
 				}
 
 				imgui->TableNextColumn();
-				RenderItemRow(imgui, info.output, iconSize, info.outputsPerMinute, true, 0);
+				RenderItemRow(imgui, info->output, iconSize, info->outputsPerMinute, true, 0);
 
 				imgui->EndTable();
 			}
@@ -2074,9 +2077,10 @@ namespace CodexUI
 
 			for (void* nativeRecipe : tier.recipes)
 			{
-				CodexRecipes::RecipeInfo recipe;
-				if (!CodexRecipes::FindByNativeRecipe(nativeRecipe, recipe))
+				const auto found = CodexRecipes::FindByNativeRecipe(nativeRecipe);
+				if (!found)
 					continue;
+				const CodexRecipes::RecipeInfo& recipe = *found;
 
 				imgui->TableNextColumn();
 				PushIDPtr(imgui, nativeRecipe);
@@ -2721,9 +2725,8 @@ namespace CodexUI
 		{
 			for (const PinSlot& slot : g_pins)
 			{
-				CodexRecipes::RecipeInfo pinned;
-				if (slot.nativeRecipe && CodexRecipes::FindByNativeRecipe(slot.nativeRecipe, pinned) &&
-					pinned.output.uniqueItemName == uniqueItemName)
+				const auto pinned = CodexRecipes::FindByNativeRecipe(slot.nativeRecipe);
+				if (pinned && pinned->output.uniqueItemName == uniqueItemName)
 					return true;
 			}
 			return false;
@@ -3465,8 +3468,8 @@ namespace CodexUI
 			if (!nativeRecipe || IsPinned(nativeRecipe))
 				return;
 
-			CodexRecipes::RecipeInfo info;
-			if (!CodexRecipes::FindByNativeRecipe(nativeRecipe, info))
+			const auto info = CodexRecipes::FindByNativeRecipe(nativeRecipe);
+			if (!info)
 				return;
 
 			const int index = PinCount();
@@ -3478,10 +3481,10 @@ namespace CodexUI
 				UntuckNow();
 			PinSlot& slot = g_pins[index];
 			slot.nativeRecipe = nativeRecipe;
-			slot.recipeKey = info.key;
+			slot.recipeKey = info->key;
 			slot.restoring = restoring && g_pinSettings.free;
 			ResetCollapse(slot);
-			TitleSlot(index, info.displayName.c_str());
+			TitleSlot(index, info->displayName.c_str());
 
 			// Nothing to move yet: changes made while no pin was up are already in effect.
 			if (index == 0)
@@ -3587,7 +3590,6 @@ namespace CodexUI
 				UntuckNow();
 			for (int k = index; k + 1 < count; ++k)
 			{
-				CodexRecipes::RecipeInfo info;
 				g_pins[k].nativeRecipe = g_pins[k + 1].nativeRecipe;
 				g_pins[k].recipeKey = g_pins[k + 1].recipeKey;
 				g_pins[k].rect = g_pins[k + 1].rect;
@@ -3611,8 +3613,8 @@ namespace CodexUI
 					g_pins[k].applyFree = true;
 					g_pinSettings.freeAnchors[k] = g_pinSettings.freeAnchors[k + 1];
 				}
-				if (CodexRecipes::FindByNativeRecipe(g_pins[k].nativeRecipe, info))
-					TitleSlot(k, info.displayName.c_str());
+				if (const auto info = CodexRecipes::FindByNativeRecipe(g_pins[k].nativeRecipe))
+					TitleSlot(k, info->displayName.c_str());
 				else
 					TitleSlot(k, "Pinned Recipe");
 			}
@@ -3984,12 +3986,13 @@ namespace CodexUI
 		// What a pinned window shows below its title bar.
 		void RenderPinContent(IModLoaderImGui* imgui, const PinSlot& slot, bool interactive)
 		{
-			CodexRecipes::RecipeInfo info;
-			if (!slot.nativeRecipe || !CodexRecipes::FindByNativeRecipe(slot.nativeRecipe, info))
+			const auto found = CodexRecipes::FindByNativeRecipe(slot.nativeRecipe);
+			if (!found)
 			{
 				imgui->TextDisabled("Recipe unavailable.");
 				return;
 			}
+			const CodexRecipes::RecipeInfo& info = *found;
 
 			const float iconSize = OneLineIconSize(imgui);
 

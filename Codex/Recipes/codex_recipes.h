@@ -92,6 +92,7 @@ namespace CodexRecipes
 	{
 		Catalogue() = default;
 		Catalogue(const Catalogue&) = delete; // the indexes point into it
+		Catalogue& operator=(const Catalogue&) = delete;
 
 		std::vector<RecipeInfo>    recipes; // sorted by display name
 		std::vector<BuildingGroup> groups;  // sorted by display name
@@ -101,6 +102,15 @@ namespace CodexRecipes
 		// By output item key: of the recipes that make it, the first of the
 		// lowest tier.
 		std::unordered_map<std::string, const RecipeInfo*> producers;
+
+		// By RecipeInfo::nativeRecipe; the first in order, should two share one.
+		std::unordered_map<const void*, const RecipeInfo*> natives;
+
+		const RecipeInfo* Native(const void* nativeRecipe) const
+		{
+			const auto found = natives.find(nativeRecipe);
+			return found == natives.end() ? nullptr : found->second;
+		}
 
 		const RecipeInfo* Producer(const std::string& uniqueItemName) const
 		{
@@ -119,6 +129,8 @@ namespace CodexRecipes
 		{
 			recipe.searchName = CodexSearchRows::ToLower(recipe.displayName);
 			catalogue->recipeRows.push_back(&recipe);
+			if (recipe.nativeRecipe)
+				catalogue->natives.emplace(recipe.nativeRecipe, &recipe);
 			if (!recipe.output.HasItem())
 				continue;
 			const RecipeInfo*& producer = catalogue->producers[recipe.output.uniqueItemName];
@@ -207,8 +219,10 @@ namespace CodexRecipes
 	// output item in the detail window.
 	std::vector<RecipeInfo> FindConsumersOfItem(const std::string& uniqueItemName);
 
-	// Finds a recipe by its native identity pointer (RecipeInfo::nativeRecipe).
-	bool FindByNativeRecipe(void* nativeRecipe, RecipeInfo& outRecipe);
+	// Finds a recipe by its native identity pointer (RecipeInfo::nativeRecipe),
+	// without copying it: the result keeps its catalogue alive. Null if none.
+	// Don't keep it past the frame, or a rescan's results are missed.
+	std::shared_ptr<const RecipeInfo> FindByNativeRecipe(void* nativeRecipe);
 
 	// Finds a recipe by its asset name (RecipeInfo::key), as saved between sessions.
 	bool FindByKey(const std::string& key, RecipeInfo& outRecipe);

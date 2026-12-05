@@ -1472,6 +1472,12 @@ int main()
 		};
 		BuildingGroup group;
 		group.displayName = "Fabricator";
+		int first_native = 0, absent_native = 0;
+		RecipeInfo shared = recipe("Shared A", "", 1), alsoShared = recipe("Shared B", "", 1);
+		shared.nativeRecipe = alsoShared.nativeRecipe = &first_native;
+		const std::shared_ptr<const Catalogue> natives = MakeCatalogue({ shared, alsoShared }, {});
+		Check(natives->Native(&first_native) == &natives->recipes[0] && !natives->Native(&absent_native) &&
+			!natives->Native(nullptr), "a native recipe finds the first that has it", "");
 		const std::shared_ptr<const Catalogue> catalogue = MakeCatalogue(
 			{ recipe("Alloy Wire", "Wire", 2), recipe("Wire", "Wire", 1), recipe("Wire B", "Wire", 1),
 				recipe("Nothing", "", 1) },

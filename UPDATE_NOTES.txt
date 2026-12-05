@@ -1,2 +1,2 @@
-- Less frame cost while Codex Search or the Buildings tab is open.
+- Less frame cost while Codex Search, the Buildings tab or pins are open.
 - Needs Mod Loader 1.24.0 or newer.

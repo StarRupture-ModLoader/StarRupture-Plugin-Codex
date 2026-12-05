@@ -1033,21 +1033,13 @@ namespace CodexRecipes
 		return result;
 	}
 
-	bool FindByNativeRecipe(void* nativeRecipe, RecipeInfo& outRecipe)
+	std::shared_ptr<const RecipeInfo> FindByNativeRecipe(void* nativeRecipe)
 	{
 		const std::shared_ptr<const Catalogue> catalogue = g_catalogue.Get();
-		if (!nativeRecipe || !catalogue)
-			return false;
-
-		for (const RecipeInfo& recipe : catalogue->recipes)
-		{
-			if (recipe.nativeRecipe == nativeRecipe)
-			{
-				outRecipe = recipe;
-				return true;
-			}
-		}
-		return false;
+		const RecipeInfo* recipe = catalogue ? catalogue->Native(nativeRecipe) : nullptr;
+		if (!recipe)
+			return nullptr;
+		return std::shared_ptr<const RecipeInfo>(catalogue, recipe);
 	}
 
 	bool FindByKey(const std::string& key, RecipeInfo& outRecipe)
