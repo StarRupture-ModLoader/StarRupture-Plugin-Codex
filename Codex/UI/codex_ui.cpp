@@ -1423,20 +1423,6 @@ namespace CodexUI
 			return nullptr;
 		}
 
-		// The recipe a click on an item row opens: its lowest tier's. Null when
-		// Codex has none for the key.
-		const CodexRecipes::RecipeInfo* FirstTierRecipe(const std::vector<CodexRecipes::RecipeInfo>& all,
-			const char* itemKey)
-		{
-			const CodexRecipes::RecipeInfo* first = nullptr;
-			for (const CodexRecipes::RecipeInfo& recipe : all)
-			{
-				if (recipe.output.uniqueItemName == itemKey && (!first || recipe.minTier < first->minTier))
-					first = &recipe;
-			}
-			return first;
-		}
-
 		// What hovering a row with a box says: why the last click failed or why
 		// it is dim, or else what the box does.
 		const char* TrackTip(const GoToItemRows::Row& row, const char* problem)
@@ -1624,31 +1610,22 @@ namespace CodexUI
 				return;
 			}
 
-			if (!CodexRecipes::IsReady())
+			// Held for the frame: the rows below point into it.
+			const std::shared_ptr<const CodexRecipes::Catalogue> catalogue = CodexRecipes::GetCatalogue();
+			if (!catalogue || catalogue->recipes.empty())
 				return;
 
-			std::vector<CodexRecipes::RecipeInfo> all = CodexRecipes::GetAll();
-			if (all.empty())
-				return;
-			std::vector<CodexRecipes::BuildingGroup> groups = CodexRecipes::GetBuildingGroups();
-
-			std::vector<const CodexRecipes::RecipeInfo*> candidates;
-			for (const CodexRecipes::RecipeInfo& recipe : all)
-				candidates.push_back(&recipe);
 			// Best name match first, then one row per item however many tiers make it.
 			std::vector<const CodexRecipes::RecipeInfo*> recipes = CodexSearchRows::OnePerKey(
-				CodexSearchRows::Ranked(candidates, term,
-					[](const CodexRecipes::RecipeInfo* recipe) -> const std::string& { return recipe->displayName; }),
+				CodexSearchRows::Ranked(catalogue->recipeRows, term,
+					[](const CodexRecipes::RecipeInfo* recipe) -> const std::string& { return recipe->searchName; }),
 				[](const CodexRecipes::RecipeInfo* recipe) -> const std::string& { return recipe->output.uniqueItemName; },
 				[](const CodexRecipes::RecipeInfo* recipe) { return recipe->minTier; });
 			if (recipes.size() > kMaxRecipeResults)
 				recipes.resize(kMaxRecipeResults);
 
-			std::vector<const CodexRecipes::BuildingGroup*> groupRows;
-			for (const CodexRecipes::BuildingGroup& group : groups)
-				groupRows.push_back(&group);
-			std::vector<const CodexRecipes::BuildingGroup*> buildings = CodexSearchRows::Ranked(groupRows, term,
-				[](const CodexRecipes::BuildingGroup* group) -> const std::string& { return group->displayName; });
+			std::vector<const CodexRecipes::BuildingGroup*> buildings = CodexSearchRows::Ranked(catalogue->groupRows, term,
+				[](const CodexRecipes::BuildingGroup* group) -> const std::string& { return group->searchName; });
 			if (buildings.size() > kMaxBuildingResults)
 				buildings.resize(kMaxBuildingResults);
 
@@ -1667,7 +1644,7 @@ namespace CodexUI
 				if (!listed)
 					itemRecipes[index] = recipes[index];
 				else if (answers->items[index].row.kind == GOTO_KIND_ITEM)
-					itemRecipes[index] = FirstTierRecipe(all, answers->items[index].row.key);
+					itemRecipes[index] = catalogue->Producer(answers->items[index].row.key);
 			}
 
 			// The first row from `from`, going by `step`, that opens something.
@@ -1938,10 +1915,13 @@ namespace CodexUI
 			if (std::none_of(tiers.begin(), tiers.end(), isSelected))
 			{
 				tiers.clear();
-				for (const CodexRecipes::RecipeInfo& other : CodexRecipes::GetAll())
+				if (const auto catalogue = CodexRecipes::GetCatalogue())
 				{
-					if (other.displayName == info.displayName)
-						tiers.emplace_back(other.minTier, other.nativeRecipe);
+					for (const CodexRecipes::RecipeInfo& other : catalogue->recipes)
+					{
+						if (other.displayName == info.displayName)
+							tiers.emplace_back(other.minTier, other.nativeRecipe);
+					}
 				}
 				std::stable_sort(tiers.begin(), tiers.end(),
 					[](const auto& a, const auto& b) { return a.first < b.first; });
@@ -2140,13 +2120,14 @@ namespace CodexUI
 
 		void RenderBuildingsTab(IModLoaderImGui* imgui)
 		{
-			if (!CodexRecipes::IsReady())
+			const std::shared_ptr<const CodexRecipes::Catalogue> catalogue = CodexRecipes::GetCatalogue();
+			if (!catalogue)
 			{
 				imgui->TextDisabled("Recipes are still loading...");
 				return;
 			}
 
-			std::vector<CodexRecipes::BuildingGroup> groups = CodexRecipes::GetBuildingGroups();
+			const std::vector<CodexRecipes::BuildingGroup>& groups = catalogue->groups;
 			if (groups.empty())
 			{
 				imgui->TextDisabled("No crafting buildings found.");

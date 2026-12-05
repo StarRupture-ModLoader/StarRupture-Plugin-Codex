@@ -1,6 +1,7 @@
 // Pin layout tests. A console program: the layout is a pure function of the
 // screen size, the window sizes, the lead position, the arrangement and the
 // gap (Codex/UI/pin_layout.h), so no game and no ImGui are needed.
+#include "Recipes/codex_recipes.h"
 #include "UI/pin_layout.h"
 #include "UI/pin_set.h"
 
@@ -1424,8 +1425,7 @@ int main()
 		// The ranked names, '|' between them, cut to `cap` after ranking.
 		const auto ranked = [&names](const char* typed, size_t cap)
 		{
-			std::vector<std::string> hits = Rows::Ranked(names, Rows::ToLower(typed),
-				[](const std::string& name) -> const std::string& { return name; });
+			std::vector<std::string> hits = Rows::Ranked(names, Rows::ToLower(typed), Rows::ToLower);
 			if (hits.size() > cap)
 				hits.resize(cap);
 			std::string out;
@@ -1439,7 +1439,7 @@ int main()
 			"exact, name start, word start, inside a word; earlier order within a tier", got);
 		const std::vector<std::string> reported = Rows::Ranked(
 			std::vector<std::string>{ "Radiation Filter", "Ammunition", "Ion Stabilizer" }, std::string("ion"),
-			[](const std::string& name) -> const std::string& { return name; });
+			Rows::ToLower);
 		Check(reported.size() == 3 && reported[0] == "Ion Stabilizer", "\"ion\" puts Ion Stabilizer first", reported[0]);
 		got = ranked("ion", 2);
 		Check(got == "Ion|Ion Stabilizer", "the cap applies after ranking", got);
@@ -1457,6 +1457,47 @@ int main()
 			Rows::TierOf("ion", "   ") == Rows::kNoMatch &&
 			Rows::ToLower("\xC3\x89ION") == "\xC3\x89ion",
 			"word starts, untrimmed text and ASCII-only lower case", "");
+	}
+
+	printf("recipe catalogue\n");
+	{
+		using namespace CodexRecipes;
+		const auto recipe = [](const char* name, const char* item, int tier)
+		{
+			RecipeInfo info;
+			info.displayName = name;
+			info.output.uniqueItemName = item;
+			info.minTier = tier;
+			return info;
+		};
+		BuildingGroup group;
+		group.displayName = "Fabricator";
+		const std::shared_ptr<const Catalogue> catalogue = MakeCatalogue(
+			{ recipe("Alloy Wire", "Wire", 2), recipe("Wire", "Wire", 1), recipe("Wire B", "Wire", 1),
+				recipe("Nothing", "", 1) },
+			{ group });
+		Check(catalogue->recipeRows.size() == 4 && catalogue->recipeRows[0] == &catalogue->recipes[0] &&
+			catalogue->recipeRows[3] == &catalogue->recipes[3] && catalogue->recipes[0].searchName == "alloy wire",
+			"a row for every recipe, in order, with its lower-case name", "");
+		Check(catalogue->groupRows.size() == 1 && catalogue->groupRows[0] == &catalogue->groups[0] &&
+			catalogue->groups[0].searchName == "fabricator", "a row for every building group", "");
+		Check(catalogue->Producer("Wire") == &catalogue->recipes[1] && !catalogue->Producer("") &&
+			!catalogue->Producer("Plate"), "an item's producer is the first of the lowest tier", "");
+
+		CatalogueSlot slot;
+		const auto empty = [] { return MakeCatalogue({}, {}); };
+		const uintptr_t first = slot.Begin();
+		const uintptr_t second = slot.Begin();
+		Check(!slot.IsCurrent(first) && !slot.Publish(first, empty()) && !slot.Get(),
+			"a build overtaken before it finished publishes nothing", "");
+		Check(slot.Publish(second, catalogue) && slot.Get() == catalogue, "the newest build publishes", "");
+		Check(!slot.Publish(first, empty()) && !slot.Publish(first, nullptr) && slot.Get() == catalogue,
+			"a stale build cannot overwrite or drop a newer one", "");
+		const uintptr_t third = slot.Begin();
+		Check(slot.Get() == catalogue, "the old catalogue stays while the next one is built", "");
+		slot.Clear();
+		Check(!slot.Get() && !slot.Publish(third, empty()) && !slot.Get(),
+			"nothing in flight publishes after a clear", "");
 	}
 
 	printf("\n%d checks, %d failed\n", g_checks, g_failed);

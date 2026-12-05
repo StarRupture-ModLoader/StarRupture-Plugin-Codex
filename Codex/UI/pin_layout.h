@@ -707,14 +707,15 @@ namespace CodexSearchRows
 	}
 
 	// The entries whose name matches, best tier first and in their own order
-	// within a tier. Cap the result, not the input.
+	// within a tier. lowerNameOf gives a name already in lower case. Cap the
+	// result, not the input.
 	template <class T, class NameOf>
-	std::vector<T> Ranked(const std::vector<T>& entries, const std::string& lowerTerm, NameOf nameOf)
+	std::vector<T> Ranked(const std::vector<T>& entries, const std::string& lowerTerm, NameOf lowerNameOf)
 	{
 		std::vector<T> tiers[kInsideWord];
 		for (const T& entry : entries)
 		{
-			const Tier tier = TierOf(ToLower(nameOf(entry)), lowerTerm);
+			const Tier tier = TierOf(lowerNameOf(entry), lowerTerm);
 			if (tier != kNoMatch)
 				tiers[tier - 1].push_back(entry);
 		}

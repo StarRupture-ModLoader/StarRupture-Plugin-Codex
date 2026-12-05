@@ -15,10 +15,8 @@
 #include "AssetRegistry_parameters.hpp"
 
 #include <algorithm>
-#include <atomic>
 #include <cctype>
 #include <map>
-#include <mutex>
 #include <regex>
 #include <unordered_map>
 #include <unordered_set>
@@ -54,11 +52,7 @@ namespace CodexRecipes
 {
 	namespace
 	{
-		std::mutex                 g_mutex;
-		std::vector<RecipeInfo>    g_recipes;
-		std::vector<BuildingGroup> g_buildingGroups;
-		bool                       g_ready = false;
-		std::atomic<bool>          g_refreshInFlight{ false };
+		CatalogueSlot g_catalogue;
 
 		using CollectionList = std::vector<SDK::UCrItemRecipeCollection*>;
 		using LinkedCollectionMap = std::unordered_map<SDK::UCrItemRecipeCollection*, CollectionList>;
@@ -753,13 +747,12 @@ namespace CodexRecipes
 			return name && !name->IsNone() ? "building." + name->ToString() : std::string();
 		}
 
-		void RefreshRecipesOnGameThread(void* /*context*/)
+		void RefreshRecipesOnGameThread(void* context)
 		{
-			if (!CodexFields::RecipeCodex.On())
-			{
-				g_refreshInFlight.store(false, std::memory_order_release);
+			// A newer scan was asked for, or the codex was shut down.
+			const uintptr_t generation = reinterpret_cast<uintptr_t>(context);
+			if (!g_catalogue.IsCurrent(generation) || !CodexFields::RecipeCodex.On())
 				return;
-			}
 
 			std::vector<RecipeInfo>    recipes;
 			std::vector<BuildingGroup> groups;
@@ -951,13 +944,7 @@ namespace CodexRecipes
 			// being off: no database, and the windows stay unavailable.
 			if (g_layoutRejected)
 			{
-				{
-					std::lock_guard<std::mutex> lock(g_mutex);
-					g_recipes.clear();
-					g_buildingGroups.clear();
-					g_ready = false;
-				}
-				g_refreshInFlight.store(false, std::memory_order_release);
+				g_catalogue.Publish(generation, nullptr);
 				return;
 			}
 
@@ -983,14 +970,7 @@ namespace CodexRecipes
 				}
 			}
 
-			{
-				std::lock_guard<std::mutex> lock(g_mutex);
-				g_recipes        = std::move(recipes);
-				g_buildingGroups = std::move(groups);
-				g_ready = true;
-			}
-
-			g_refreshInFlight.store(false, std::memory_order_release);
+			g_catalogue.Publish(generation, MakeCatalogue(std::move(recipes), std::move(groups)));
 		}
 	}
 
@@ -1000,74 +980,46 @@ namespace CodexRecipes
 
 	void Shutdown()
 	{
-		std::lock_guard<std::mutex> lock(g_mutex);
-		g_recipes.clear();
-		g_buildingGroups.clear();
-		g_ready = false;
+		g_catalogue.Clear();
 	}
 
 	void OnSessionLoaded()
 	{
-		bool expected = false;
-		if (!g_refreshInFlight.compare_exchange_strong(expected, true))
-			return;
-
 		IPluginHooks* hooks = GetHooks();
 		if (!hooks || !hooks->Engine)
-		{
-			g_refreshInFlight.store(false, std::memory_order_release);
 			return;
-		}
 
-		hooks->Engine->PostToGameThread(&RefreshRecipesOnGameThread, nullptr);
+		hooks->Engine->PostToGameThread(&RefreshRecipesOnGameThread, reinterpret_cast<void*>(g_catalogue.Begin()));
 	}
 
 	bool IsReady()
 	{
-		std::lock_guard<std::mutex> lock(g_mutex);
-		return g_ready;
+		return g_catalogue.Get() != nullptr;
 	}
 
-	std::vector<RecipeInfo> GetAll()
+	std::shared_ptr<const Catalogue> GetCatalogue()
 	{
-		std::lock_guard<std::mutex> lock(g_mutex);
-		return g_recipes;
-	}
-
-	std::vector<BuildingGroup> GetBuildingGroups()
-	{
-		std::lock_guard<std::mutex> lock(g_mutex);
-		return g_buildingGroups;
+		return g_catalogue.Get();
 	}
 
 	bool FindProducerOfItem(const std::string& uniqueItemName, RecipeInfo& outRecipe)
 	{
-		if (uniqueItemName.empty())
+		const std::shared_ptr<const Catalogue> catalogue = g_catalogue.Get();
+		const RecipeInfo* producer = catalogue ? catalogue->Producer(uniqueItemName) : nullptr;
+		if (!producer)
 			return false;
-
-		std::lock_guard<std::mutex> lock(g_mutex);
-		const RecipeInfo* best = nullptr;
-		for (const RecipeInfo& recipe : g_recipes)
-		{
-			if (recipe.output.uniqueItemName != uniqueItemName)
-				continue;
-			if (!best || recipe.minTier < best->minTier)
-				best = &recipe;
-		}
-		if (!best)
-			return false;
-		outRecipe = *best;
+		outRecipe = *producer;
 		return true;
 	}
 
 	std::vector<RecipeInfo> FindConsumersOfItem(const std::string& uniqueItemName)
 	{
 		std::vector<RecipeInfo> result;
-		if (uniqueItemName.empty())
+		const std::shared_ptr<const Catalogue> catalogue = g_catalogue.Get();
+		if (uniqueItemName.empty() || !catalogue)
 			return result;
 
-		std::lock_guard<std::mutex> lock(g_mutex);
-		for (const RecipeInfo& recipe : g_recipes)
+		for (const RecipeInfo& recipe : catalogue->recipes)
 		{
 			for (const RecipeItemRef& input : recipe.inputs)
 			{
@@ -1083,11 +1035,11 @@ namespace CodexRecipes
 
 	bool FindByNativeRecipe(void* nativeRecipe, RecipeInfo& outRecipe)
 	{
-		if (!nativeRecipe)
+		const std::shared_ptr<const Catalogue> catalogue = g_catalogue.Get();
+		if (!nativeRecipe || !catalogue)
 			return false;
 
-		std::lock_guard<std::mutex> lock(g_mutex);
-		for (const RecipeInfo& recipe : g_recipes)
+		for (const RecipeInfo& recipe : catalogue->recipes)
 		{
 			if (recipe.nativeRecipe == nativeRecipe)
 			{
@@ -1100,11 +1052,11 @@ namespace CodexRecipes
 
 	bool FindByKey(const std::string& key, RecipeInfo& outRecipe)
 	{
-		if (key.empty())
+		const std::shared_ptr<const Catalogue> catalogue = g_catalogue.Get();
+		if (key.empty() || !catalogue)
 			return false;
 
-		std::lock_guard<std::mutex> lock(g_mutex);
-		for (const RecipeInfo& recipe : g_recipes)
+		for (const RecipeInfo& recipe : catalogue->recipes)
 		{
 			if (recipe.key == key)
 			{

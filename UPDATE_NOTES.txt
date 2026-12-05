@@ -1,6 +1,2 @@
-- Go to item: a Go button on the recipe tab shows where the item is made, and Codex Search gets tracking boxes, distances and locations.
-- Search: one row per item, closest names first, words in any order. A header, an X to clear, and a width you can resize. Esc closes the search; the new EscapeCloses option stops Esc from closing Codex.
-- Recipes and window: Tier tabs for recipes a higher building tier also makes, a title-bar button that collapses the window, and right-click pinning that brings tucked pins back and says when it can't pin.
-- Fixes: Enter skips rows with no recipe. A too-tall search box stops at the screen edge and scrolls.
-- Go to item features (the Go button, tracking boxes, distances and locations) need Go to item 0.1.0 or newer; without Go to item, Codex works as before.
+- Less frame cost while Codex Search or the Buildings tab is open.
 - Needs Mod Loader 1.24.0 or newer.

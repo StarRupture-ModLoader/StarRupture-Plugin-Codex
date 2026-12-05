@@ -69,7 +69,10 @@ namespace CodexTooltipPin
 		{
 			std::vector<std::string> byName;
 			std::vector<std::string> byIcon;
-			for (const CodexRecipes::RecipeInfo& recipe : CodexRecipes::GetAll())
+			const auto catalogue = CodexRecipes::GetCatalogue();
+			if (!catalogue)
+				return std::string();
+			for (const CodexRecipes::RecipeInfo& recipe : catalogue->recipes)
 			{
 				const std::string& item = recipe.output.uniqueItemName;
 				if (item.empty())
@@ -758,12 +761,15 @@ namespace CodexTooltipPin
 		if (!askedItem.empty())
 		{
 			// The recipe's own display name, as the Planner button passes it.
-			for (const CodexRecipes::RecipeInfo& recipe : CodexRecipes::GetAll())
+			if (const auto catalogue = CodexRecipes::GetCatalogue())
 			{
-				if (recipe.output.uniqueItemName == askedItem)
+				for (const CodexRecipes::RecipeInfo& recipe : catalogue->recipes)
 				{
-					CodexPlanner::Launch(askedItem, recipe.output.displayName);
-					break;
+					if (recipe.output.uniqueItemName == askedItem)
+					{
+						CodexPlanner::Launch(askedItem, recipe.output.displayName);
+						break;
+					}
 				}
 			}
 		}

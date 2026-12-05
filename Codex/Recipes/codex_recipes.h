@@ -1,10 +1,16 @@
 #pragma once
 
-#include "plugin_interface.h"
+#include "UI/pin_layout.h"
 
 #include <cstdint>
+#include <memory>
+#include <mutex>
 #include <string>
+#include <unordered_map>
+#include <utility>
 #include <vector>
+
+struct IPluginSelf;
 
 // Recipe database for the Codex search/detail UI.
 //
@@ -30,7 +36,7 @@ namespace CodexRecipes
 	};
 
 	// A building that crafts a given recipe - enough to find it again in
-	// the building browser (GetBuildingGroups) by name + tier.
+	// the building browser (Catalogue::groups) by name + tier.
 	struct BuildingRef
 	{
 		std::string groupName; // BuildingGroup::displayName, e.g. "Fabricator"
@@ -43,6 +49,7 @@ namespace CodexRecipes
 		void*       nativeRecipe = nullptr; // SDK::UCrItemRecipeData* identity key - stable for the session
 		std::string key;                    // the recipe asset's name: stable across sessions and game updates, unlike nativeRecipe
 		std::string displayName;
+		std::string searchName;             // displayName in lower case, set by MakeCatalogue
 		std::string buildingName;           // label of the lowest-tier building that crafts this recipe
 		std::vector<BuildingRef> buildings; // every building that crafts it, lowest tier first
 		int         minTier = 1;            // lowest building tier that crafts this recipe
@@ -63,7 +70,7 @@ namespace CodexRecipes
 	};
 
 	// How many of a group's buildings Go to item is asked about, and the room
-	// for one of its keys. Fixed arrays, so copying a group allocates no more.
+	// for one of its keys.
 	constexpr int kBuildingGoToKeys = 4;
 	constexpr int kBuildingGoToKeyChars = 96;
 
@@ -71,10 +78,107 @@ namespace CodexRecipes
 	struct BuildingGroup
 	{
 		std::string               displayName;
+		std::string               searchName; // displayName in lower case, set by MakeCatalogue
 		std::vector<BuildingTier> tiers; // ascending by tier
 		// Go to item's keys for the group's buildings, lowest tier first; the
 		// unused ones are empty.
 		char goToKeys[kBuildingGoToKeys][kBuildingGoToKeyChars] = {};
+	};
+
+	// Everything one scan found, with the indexes search reads. Built once by
+	// MakeCatalogue and never changed, so any thread can read it while it holds
+	// the pointer.
+	struct Catalogue
+	{
+		Catalogue() = default;
+		Catalogue(const Catalogue&) = delete; // the indexes point into it
+
+		std::vector<RecipeInfo>    recipes; // sorted by display name
+		std::vector<BuildingGroup> groups;  // sorted by display name
+
+		std::vector<const RecipeInfo*>    recipeRows; // every recipe, in order
+		std::vector<const BuildingGroup*> groupRows;  // every group, in order
+		// By output item key: of the recipes that make it, the first of the
+		// lowest tier.
+		std::unordered_map<std::string, const RecipeInfo*> producers;
+
+		const RecipeInfo* Producer(const std::string& uniqueItemName) const
+		{
+			const auto found = producers.find(uniqueItemName);
+			return found == producers.end() ? nullptr : found->second;
+		}
+	};
+
+	inline std::shared_ptr<const Catalogue> MakeCatalogue(std::vector<RecipeInfo> recipes,
+		std::vector<BuildingGroup> groups)
+	{
+		auto catalogue = std::make_shared<Catalogue>();
+		catalogue->recipes = std::move(recipes);
+		catalogue->groups = std::move(groups);
+		for (RecipeInfo& recipe : catalogue->recipes)
+		{
+			recipe.searchName = CodexSearchRows::ToLower(recipe.displayName);
+			catalogue->recipeRows.push_back(&recipe);
+			if (!recipe.output.HasItem())
+				continue;
+			const RecipeInfo*& producer = catalogue->producers[recipe.output.uniqueItemName];
+			if (!producer || recipe.minTier < producer->minTier)
+				producer = &recipe;
+		}
+		for (BuildingGroup& group : catalogue->groups)
+		{
+			group.searchName = CodexSearchRows::ToLower(group.displayName);
+			catalogue->groupRows.push_back(&group);
+		}
+		return catalogue;
+	}
+
+	// Holds the current catalogue; the newest build wins. Begin starts a build,
+	// and only the last one started can still publish. Safe from any thread.
+	class CatalogueSlot
+	{
+	public:
+		uintptr_t Begin()
+		{
+			std::lock_guard<std::mutex> lock(m_mutex);
+			return ++m_generation;
+		}
+
+		bool IsCurrent(uintptr_t generation) const
+		{
+			std::lock_guard<std::mutex> lock(m_mutex);
+			return generation == m_generation;
+		}
+
+		// False, and nothing changes, for a build that is no longer the newest.
+		// A null catalogue takes the current one away.
+		bool Publish(uintptr_t generation, std::shared_ptr<const Catalogue> catalogue)
+		{
+			std::lock_guard<std::mutex> lock(m_mutex);
+			if (generation != m_generation)
+				return false;
+			m_catalogue.swap(catalogue);
+			return true;
+		}
+
+		// Drops the catalogue and every build still on its way.
+		void Clear()
+		{
+			std::lock_guard<std::mutex> lock(m_mutex);
+			++m_generation;
+			m_catalogue.reset();
+		}
+
+		std::shared_ptr<const Catalogue> Get() const
+		{
+			std::lock_guard<std::mutex> lock(m_mutex);
+			return m_catalogue;
+		}
+
+	private:
+		mutable std::mutex               m_mutex;
+		std::shared_ptr<const Catalogue> m_catalogue;
+		uintptr_t                        m_generation = 0;
 	};
 
 	void Init(IPluginSelf* self);
@@ -88,13 +192,10 @@ namespace CodexRecipes
 	// True once at least one successful scan has completed this session.
 	bool IsReady();
 
-	// Snapshot of every known recipe, sorted by display name. Safe to call
-	// from the render thread; returns a copy to avoid locking across frames.
-	std::vector<RecipeInfo> GetAll();
-
-	// Snapshot of every crafting building, grouped by tier and sorted by
-	// display name.
-	std::vector<BuildingGroup> GetBuildingGroups();
+	// The current catalogue: every known recipe, and every crafting building
+	// grouped by tier. Null until a scan has completed. Safe to call from the
+	// render thread; nothing is copied.
+	std::shared_ptr<const Catalogue> GetCatalogue();
 
 	// Finds the recipe whose output item matches uniqueItemName, preferring
 	// the one made in the lowest-tier building if several produce it.
