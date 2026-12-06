@@ -1,2 +1,3 @@
 - Less frame cost while Codex Search, the Buildings tab or pins are open.
+- Pinned recipe windows now survive loading a save again.
 - Needs Mod Loader 1.24.0 or newer.
