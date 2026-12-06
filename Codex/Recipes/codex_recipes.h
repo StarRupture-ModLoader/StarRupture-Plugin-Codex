@@ -46,7 +46,7 @@ namespace CodexRecipes
 
 	struct RecipeInfo
 	{
-		void*       nativeRecipe = nullptr; // SDK::UCrItemRecipeData* identity key - stable for the session
+		void*       nativeRecipe = nullptr; // SDK::UCrItemRecipeData* identity key - good for one scan; a rescan can give new objects, so keep `key` and look it up again
 		std::string key;                    // the recipe asset's name: stable across sessions and game updates, unlike nativeRecipe
 		std::string displayName;
 		std::string searchName;             // displayName in lower case, set by MakeCatalogue
@@ -112,6 +112,15 @@ namespace CodexRecipes
 			return found == natives.end() ? nullptr : found->second;
 		}
 
+		// By RecipeInfo::key; the first in order, should two share one.
+		std::unordered_map<std::string, const RecipeInfo*> keys;
+
+		const RecipeInfo* Key(const std::string& key) const
+		{
+			const auto found = keys.find(key);
+			return found == keys.end() ? nullptr : found->second;
+		}
+
 		const RecipeInfo* Producer(const std::string& uniqueItemName) const
 		{
 			const auto found = producers.find(uniqueItemName);
@@ -131,6 +140,8 @@ namespace CodexRecipes
 			catalogue->recipeRows.push_back(&recipe);
 			if (recipe.nativeRecipe)
 				catalogue->natives.emplace(recipe.nativeRecipe, &recipe);
+			if (!recipe.key.empty())
+				catalogue->keys.emplace(recipe.key, &recipe);
 			if (!recipe.output.HasItem())
 				continue;
 			const RecipeInfo*& producer = catalogue->producers[recipe.output.uniqueItemName];

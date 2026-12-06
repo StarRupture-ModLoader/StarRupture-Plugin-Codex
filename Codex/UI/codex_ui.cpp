@@ -85,6 +85,8 @@ namespace CodexUI
 		// the search opens so a rebind in the config is picked up.
 		std::string g_searchHint = "Search recipes and buildings...";
 		void* g_selectedNativeRecipe = nullptr;
+		// The scan the pins' and the selection's native pointers belong to.
+		std::shared_ptr<const CodexRecipes::Catalogue> g_followedCatalogue;
 
 		// ImGui frame the detail panel last rendered on - lets pinned windows
 		// tell whether the Codex UI (and so the mouse) is currently up.
@@ -3961,8 +3963,34 @@ namespace CodexUI
 		// loader's UI state bits, as of its last game tick. The arrow's window stays
 		// up while the pins are tucked, even with no menu, so this keeps running and
 		// brings the arrow back when the controls show again.
+		// A rescan (after a save is loaded again) can give every recipe a new native
+		// pointer. The pins and the open recipe are found again by the recipe's name.
+		void FollowCatalogue()
+		{
+			const std::shared_ptr<const CodexRecipes::Catalogue> now = CodexRecipes::GetCatalogue();
+			if (!now || now == g_followedCatalogue)
+				return;
+
+			if (g_selectedNativeRecipe && g_followedCatalogue)
+			{
+				const CodexRecipes::RecipeInfo* was = g_followedCatalogue->Native(g_selectedNativeRecipe);
+				const CodexRecipes::RecipeInfo* found = was ? now->Key(was->key) : nullptr;
+				if (found)
+					g_selectedNativeRecipe = found->nativeRecipe;
+			}
+			for (PinSlot& slot : g_pins)
+			{
+				const CodexRecipes::RecipeInfo* found = slot.nativeRecipe ? now->Key(slot.recipeKey) : nullptr;
+				if (found)
+					slot.nativeRecipe = found->nativeRecipe;
+			}
+			g_followedCatalogue = now;
+		}
+
 		void UpdatePinLayer(IModLoaderImGui* imgui)
 		{
+			FollowCatalogue();
+
 			// Saved tucked: once the restored pins have settled they go in at once.
 			if (g_tuckRestore && g_layerWidget && PinCount() > 0)
 			{

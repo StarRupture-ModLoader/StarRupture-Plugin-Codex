@@ -1478,6 +1478,21 @@ int main()
 		const std::shared_ptr<const Catalogue> natives = MakeCatalogue({ shared, alsoShared }, {});
 		Check(natives->Native(&first_native) == &natives->recipes[0] && !natives->Native(&absent_native) &&
 			!natives->Native(nullptr), "a native recipe finds the first that has it", "");
+		// A rescan after a world load: the same recipe names, new native pointers.
+		int scanA = 0, scanB = 0;
+		RecipeInfo before = recipe("Plate", "Plate", 1), after = before;
+		before.key = after.key = "DA_Plate";
+		before.nativeRecipe = &scanA;
+		after.nativeRecipe = &scanB;
+		const std::shared_ptr<const Catalogue> scan1 = MakeCatalogue({ before, recipe("No key", "", 1) }, {});
+		const std::shared_ptr<const Catalogue> scan2 = MakeCatalogue({ after }, {});
+		Check(!scan2->Native(&scanA) && scan2->Native(&scanB) == &scan2->recipes[0],
+			"after a rescan the old native pointer finds nothing", "");
+		Check(scan1->Key("DA_Plate") == &scan1->recipes[0] && scan1->Key("DA_Plate")->nativeRecipe == &scanA &&
+			scan2->Key("DA_Plate") == &scan2->recipes[0] && scan2->Key("DA_Plate")->nativeRecipe == &scanB,
+			"a pin's saved key finds its recipe, with the new native pointer, after a rescan", "");
+		Check(!scan1->Key("") && !scan2->Key("Gone"), "no key and an unknown key find nothing", "");
+
 		const std::shared_ptr<const Catalogue> catalogue = MakeCatalogue(
 			{ recipe("Alloy Wire", "Wire", 2), recipe("Wire", "Wire", 1), recipe("Wire B", "Wire", 1),
 				recipe("Nothing", "", 1) },
