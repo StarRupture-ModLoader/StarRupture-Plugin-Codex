@@ -10,6 +10,7 @@
 #include "ChimeraUI_classes.hpp"
 #include "CommonUI_structs.hpp"
 #include "WBP_ActionButton_classes.hpp"
+#include "WBP_ActionButton_parameters.hpp"
 #include "object_ref.h"
 
 #include <algorithm>
@@ -486,6 +487,21 @@ namespace CodexTooltipPin
 			CopyInnerSlot(theirs, mine);
 		}
 
+		// A Blueprint event whose SDK wrapper finds it through an engine address
+		// compiled into the SDK, which moves between game builds. It is looked up
+		// by name instead, from the button's own class up, so a Blueprint
+		// override comes first.
+		void SetActionNamePadding(SDK::UWBP_ActionButton_C* button)
+		{
+			static SDK::FName name;
+			SDK::UFunction* function = button->Class->GetFunction(SDK::GetStaticName(L"SetActionNamePadding", name));
+			if (!function)
+				return;
+			SDK::Params::WBP_ActionButton_C_SetActionNamePadding parms{};
+			parms.bSet = true;
+			button->ProcessEvent(function, &parms);
+		}
+
 		// Adds one action row to the tooltip's text list, laid out and keyed as
 		// the tooltip's own "Expand" row; empty on success, else why it could not.
 		std::string AddOneRow(IPluginObjectProperties* properties, SDK::UUserWidget* tooltip, SDK::UPanelWidget* body,
@@ -522,7 +538,7 @@ namespace CodexTooltipPin
 			{
 				button->SetAction(keyAction, true); // as the Expand row; the label is set below
 				button->SetInputActionWidgetVisibility(true);
-				button->SetActionNamePadding(true);
+				SetActionNamePadding(button);
 				if (!key.modifiers.empty())
 					label += " (hold " + key.modifiers + ")";
 			}
