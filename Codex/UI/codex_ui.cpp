@@ -85,6 +85,7 @@ namespace CodexUI
 		// the search opens so a rebind in the config is picked up.
 		std::string g_searchHint = "Search recipes and buildings...";
 		void* g_selectedNativeRecipe = nullptr;
+		std::string g_selectedRecipeKey;
 		// The scan the pins' and the selection's native pointers belong to.
 		std::shared_ptr<const CodexRecipes::Catalogue> g_followedCatalogue;
 
@@ -315,6 +316,8 @@ namespace CodexUI
 		void OpenDetail(void* nativeRecipe)
 		{
 			g_selectedNativeRecipe = nativeRecipe;
+			const auto info = CodexRecipes::FindByNativeRecipe(nativeRecipe);
+			g_selectedRecipeKey = info ? info->key : std::string();
 			g_requestedTab = DetailTab::Recipe;
 			ShowDetailPanel();
 		}
@@ -1958,6 +1961,7 @@ namespace CodexUI
 				if (auto other = CodexRecipes::FindByNativeRecipe(picked))
 				{
 					g_selectedNativeRecipe = picked;
+					g_selectedRecipeKey = other->key;
 					info = std::move(other);
 				}
 			}
@@ -2215,10 +2219,14 @@ namespace CodexUI
 			g_detailLastFrame = imgui->GetFrameCount();
 		}
 
+		void FollowCatalogue();
+
 		void RenderDetailWidget(IModLoaderImGui* imgui)
 		{
 			if (!CodexFields::RecipeCodex.On())
 				return;
+
+			FollowCatalogue();
 
 			TrackDetailPanel(imgui);
 
@@ -3971,13 +3979,8 @@ namespace CodexUI
 			if (!now || now == g_followedCatalogue)
 				return;
 
-			if (g_selectedNativeRecipe && g_followedCatalogue)
-			{
-				const CodexRecipes::RecipeInfo* was = g_followedCatalogue->Native(g_selectedNativeRecipe);
-				const CodexRecipes::RecipeInfo* found = was ? now->Key(was->key) : nullptr;
-				if (found)
-					g_selectedNativeRecipe = found->nativeRecipe;
-			}
+			const CodexRecipes::RecipeInfo* selected = now->Key(g_selectedRecipeKey);
+			g_selectedNativeRecipe = selected ? selected->nativeRecipe : nullptr;
 			for (PinSlot& slot : g_pins)
 			{
 				const CodexRecipes::RecipeInfo* found = slot.nativeRecipe ? now->Key(slot.recipeKey) : nullptr;
@@ -4424,6 +4427,7 @@ namespace CodexUI
 		void ResetSelectionState()
 		{
 			g_selectedNativeRecipe = nullptr;
+			g_selectedRecipeKey.clear();
 			g_selectedBuildingGroup.clear();
 			g_requestedTab = DetailTab::None;
 			g_requestedTier = 0;
