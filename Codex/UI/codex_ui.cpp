@@ -196,6 +196,8 @@ namespace CodexUI
 			switch (verdict)
 			{
 			case PinVerdict::Full:
+				if (HeldPinsFillSlots())
+					return "All pin slots are in use by saved pins with no recipe right now. Use the Close all pins button on the Recipe tab.";
 				return AnyPinHeld()
 					? "All pin slots are in use, some by saved pins with no recipe right now. Unpin one, or hold Ctrl and click a pin's X button to close all."
 					: "All pin slots are in use - unpin a recipe first.";
@@ -2005,14 +2007,20 @@ namespace CodexUI
 			imgui->SeparatorText(info->displayName.c_str());
 
 			// With every slot held, no pin is up to close them from. On its own
-			// line so Planner stays put, and it takes a second click.
+			// line so Planner stays put, and it takes a second click; the second
+			// half of a double-click disarms it instead.
 			if (HeldPinsFillSlots())
 			{
 				static bool armed = false;
-				if (imgui->SmallButton(armed ? "Click again to close all pins###CodexCloseAll"
-						: "Close all pins###CodexCloseAll"))
+				static bool doubled = false;
+				const bool clicked = imgui->SmallButton(armed ? "Click again to close all pins###CodexCloseAll"
+						: "Close all pins###CodexCloseAll");
+				// The double-click is only reported on the press, the click on release.
+				if (imgui->IsItemActivated())
+					doubled = imgui->IsMouseDoubleClicked(0);
+				if (clicked)
 				{
-					if (armed)
+					if (armed && !doubled)
 						CloseAllPins();
 					armed = !armed;
 				}
