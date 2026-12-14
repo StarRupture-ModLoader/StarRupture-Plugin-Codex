@@ -1,6 +1,7 @@
-- Less frame cost while Codex Search, the Buildings tab or pins are open.
-- Pinned recipe windows and the recipe you had open now survive loading a save again.
-- Saved pins are no longer lost when the game spells a recipe name differently between sessions.
-- A saved pin with no matching recipe is now kept. Holding Ctrl and clicking a pin's X button removes it too, and a Close all pins button appears if such pins fill every slot.
-- Fixed a possible crash in the optional tooltip rows after the latest game update.
+- Pins: pinned recipe windows and the recipe you had open now survive loading a save again.
+- Saved pins: no longer lost when the game spells a recipe name differently between sessions.
+- Saved pins with no matching recipe: now kept. Holding Ctrl and clicking a pin's X button removes them too, and a Close all pins button appears if they fill every slot.
+- Speed: less frame cost while Codex Search, the Buildings tab or pins are open.
+- Fixed: the Close button on the Locations list did not respond to clicks.
+- Fixed: a possible crash after a game update, if you had turned on the hidden item tooltip rows.
 - Needs Mod Loader 1.24.0 or newer.
