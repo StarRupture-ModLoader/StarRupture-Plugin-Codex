@@ -197,7 +197,7 @@ namespace CodexUI
 			{
 			case PinVerdict::Full:
 				return AnyPinHeld()
-					? "All pin slots are in use, some by saved pins with no recipe right now. Unpin one, or Ctrl + X on a pin to close all."
+					? "All pin slots are in use, some by saved pins with no recipe right now. Unpin one, or hold Ctrl and click a pin's X button to close all."
 					: "All pin slots are in use - unpin a recipe first.";
 			case PinVerdict::AlreadyPinned: return "Already pinned.";
 			default:                        return nullptr;
