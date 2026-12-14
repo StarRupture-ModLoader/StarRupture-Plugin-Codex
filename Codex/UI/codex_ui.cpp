@@ -49,11 +49,11 @@ namespace CodexUI
 		PluginWindowHints g_closerHints{};
 		PluginWidgetDesc  g_closerDesc{};
 
-		// Saved pins, put back once the recipe list is ready (see
-		// RestorePinnedRecipes). Waiting is set by Init and cleared by Tick,
-		// which runs on the game thread; Render is set by Tick and cleared by
-		// the closer widget, so the pins are made on the render thread.
-		std::atomic<bool> g_restoreWaiting{ false };
+		// Saved pins, put back when a recipe list is ready (see
+		// RestorePinnedRecipes). Tick, on the game thread, notes each new list
+		// and sets Render; the closer widget clears it, so the pins are made on
+		// the render thread.
+		std::shared_ptr<const CodexRecipes::Catalogue> g_restoreCatalogue;
 		std::atomic<bool> g_restoreRender{ false };
 
 		// Work handed to the closer widget, which runs it on the render thread:
@@ -212,7 +212,7 @@ namespace CodexUI
 		bool InChimeraMain()
 		{
 			SDK::UWorld* world = PluginSdkRuntime::GetWorld();
-			return world && world->GetName() == "ChimeraMain";
+			return world && _stricmp(world->GetName().c_str(), "ChimeraMain") == 0;
 		}
 
 		void AcquireCapture()
@@ -1275,7 +1275,8 @@ namespace CodexUI
 				return -1.0f;
 			for (uint32_t index = 0; index < (std::min)(count, kMaxSearchSources); ++index)
 			{
-				if (targets[index].kind == GOTO_KIND_MAP && strcmp(targets[index].key, key) == 0)
+				// Go to item may have saved the key in another case.
+				if (targets[index].kind == GOTO_KIND_MAP && _stricmp(targets[index].key, key) == 0)
 					return targets[index].nearestMeters;
 			}
 			return -1.0f;
@@ -2361,6 +2362,11 @@ namespace CodexUI
 
 		PinSettings g_pinSettings;
 
+		// Saved pins with no window: all of them until the first recipe list is
+		// ready, then those it does not have. Render thread only.
+		using HeldPin = CodexPinSet::Held<PinAnchor>;
+		std::vector<HeldPin> g_held;
+
 		constexpr int kPinWindowFlags = PluginWindowFlags_AlwaysAutoResize | PluginWindowFlags_NoSavedSettings |
 			PluginWindowFlags_PauseMenuMouseInputs;
 
@@ -2598,13 +2604,41 @@ namespace CodexUI
 			g_pinSettings = next;
 		}
 
-		// Saves the ungrouped spots. The in-memory copy is read back from the
-		// text that was written, so the config's own change notice finds it equal.
+		// Splits the spots as saved (by saved slot, held pins included) into the
+		// held pins' own and those of the pins that are up.
+		void TakeSavedSpots(const PinAnchor* saved, PinAnchor* up)
+		{
+			const std::vector<PinAnchor> rest =
+				CodexPinSet::TakeSpots(std::vector<PinAnchor>(saved, saved + kMaxPins), g_held);
+			for (int k = 0; k < kMaxPins; ++k)
+				up[k] = k < static_cast<int>(rest.size()) ? rest[k] : PinAnchor{};
+		}
+
+		// Saves the ungrouped spots. The in-memory copy is rounded as the text
+		// is, so the config's own change notice finds it equal.
 		void CommitPinFreeAnchors()
 		{
+			const auto round = [](PinAnchor& anchor) {
+				char text[kPinOffsetBufferSize] = "";
+				if (anchor.set)
+					snprintf(text, sizeof(text), "%.4f,%.4f", anchor.x, anchor.y);
+				anchor = ParsePinAnchor(text);
+			};
+			for (PinAnchor& anchor : g_pinSettings.freeAnchors)
+				round(anchor);
+			std::vector<PinAnchor> own;
+			for (HeldPin& pin : g_held)
+			{
+				round(pin.spot);
+				own.push_back(pin.spot);
+			}
+
+			std::vector<PinAnchor> saved = CodexPinSet::Interleave(
+				std::vector<PinAnchor>(g_pinSettings.freeAnchors, g_pinSettings.freeAnchors + kMaxPins),
+				own, g_held, kMaxPins);
+			saved.resize(kMaxPins);
 			char text[kPinFreeOffsetsBufferSize];
-			FormatPinFreeAnchors(g_pinSettings.freeAnchors, text, sizeof(text));
-			ParsePinFreeAnchors(text, g_pinSettings.freeAnchors);
+			FormatPinFreeAnchors(saved.data(), text, sizeof(text));
 			CodexConfig::Config::SetPinFreeOffsets(text);
 		}
 
@@ -2708,7 +2742,11 @@ namespace CodexUI
 			else if (strcmp(key, "PinGrouping") == 0)
 				next.free = _stricmp(newValue, "Ungrouped") == 0;
 			else if (strcmp(key, "PinFreeOffsets") == 0)
-				ParsePinFreeAnchors(newValue, next.freeAnchors);
+			{
+				PinAnchor saved[kMaxPins];
+				ParsePinFreeAnchors(newValue, saved);
+				TakeSavedSpots(saved, next.freeAnchors);
+			}
 			else
 				return;
 
@@ -2784,14 +2822,11 @@ namespace CodexUI
 					ask == PinVerdict::Full ? "all pin slots are in use" : "already pinned");
 		}
 
+		// Held pins keep their slots.
 		bool HasFreePinSlot()
 		{
-			for (const PinSlot& slot : g_pins)
-			{
-				if (!slot.nativeRecipe && slot.widget)
-					return true;
-			}
-			return false;
+			const int index = PinCount();
+			return index + static_cast<int>(g_held.size()) < kMaxPins && g_pins[index].widget;
 		}
 
 		bool AnyPinned()
@@ -2820,24 +2855,32 @@ namespace CodexUI
 		// not change it (see OnConfigChanged).
 		void CommitPinnedRecipes()
 		{
-			std::vector<std::string> keys;
+			std::vector<std::string> keys, own;
 			const int count = PinCount();
 			for (int k = 0; k < count; ++k)
 				keys.push_back(g_pins[k].recipeKey);
-			g_savedPins = CodexPinSet::ToSlots(keys, kMaxPins);
+			for (const HeldPin& pin : g_held)
+				own.push_back(pin.key);
+			g_savedPins = CodexPinSet::ToSlots(CodexPinSet::Interleave(keys, own, g_held, kMaxPins), kMaxPins);
 			for (int k = 0; k < kMaxPins; ++k)
 				CodexConfig::Config::SetPinnedRecipe(k, g_savedPins[k].c_str());
 			CommitPinCollapsed();
+			// Keeps each held pin's spot in the slot its key was just saved in.
+			if (!g_held.empty())
+				CommitPinFreeAnchors();
 		}
 
 		// Saves which pins are collapsed, in pin order. A collapse or expand changes
 		// only this, so it does not rewrite the recipe keys.
 		void CommitPinCollapsed()
 		{
-			g_savedCollapsed.clear();
+			std::string up, own;
 			const int count = PinCount();
 			for (int k = 0; k < count; ++k)
-				g_savedCollapsed += g_pins[k].collapsed ? '1' : '0';
+				up += g_pins[k].collapsed ? '1' : '0';
+			for (const HeldPin& pin : g_held)
+				own += pin.collapsed ? '1' : '0';
+			g_savedCollapsed = CodexPinSet::Interleave(up, own, g_held, kMaxPins);
 			CodexConfig::Config::SetPinCollapsed(g_savedCollapsed.c_str());
 		}
 
@@ -2867,19 +2910,27 @@ namespace CodexUI
 
 			bool migrated = false;
 			g_savedPins = CodexPinSet::Migrate(slots, legacy, kMaxPins, migrated);
-			if (!migrated)
+			if (migrated)
+			{
+				for (int k = 0; k < kMaxPins; ++k)
+					CodexConfig::Config::SetPinnedRecipe(k, g_savedPins[k].c_str());
+				CodexConfig::Config::ClearLegacyPinnedRecipes();
+				LOG_INFO("CodexUI: moved %d saved pin(s) to the per-pin settings.",
+					static_cast<int>(CodexPinSet::FromSlots(g_savedPins).size()));
+			}
+			else if (legacy[0] != 0)
 			{
 				// Slots that hold pins win; a leftover old value is stale.
-				if (legacy[0] != 0)
-					CodexConfig::Config::ClearLegacyPinnedRecipes();
-				return;
+				CodexConfig::Config::ClearLegacyPinnedRecipes();
 			}
 
-			for (int k = 0; k < kMaxPins; ++k)
-				CodexConfig::Config::SetPinnedRecipe(k, g_savedPins[k].c_str());
-			CodexConfig::Config::ClearLegacyPinnedRecipes();
-			LOG_INFO("CodexUI: moved %d saved pin(s) to the per-pin settings.",
-				static_cast<int>(CodexPinSet::FromSlots(g_savedPins).size()));
+			// Every saved pin is held until a recipe list has it, so nothing saved
+			// in the meantime can lose one.
+			g_held.clear();
+			const std::vector<std::string> keys = CodexPinSet::FromSlots(g_savedPins);
+			for (size_t i = 0; i < keys.size(); ++i)
+				g_held.push_back({ keys[i], i < g_savedCollapsed.size() && g_savedCollapsed[i] == '1' });
+			TakeSavedSpots(g_pinSettings.freeAnchors, g_pinSettings.freeAnchors);
 		}
 
 		CodexPinLayout::Params PinLayoutParams(IModLoaderImGui* imgui)
@@ -3197,6 +3248,8 @@ namespace CodexUI
 			}
 			for (PinAnchor& anchor : g_pinSettings.freeAnchors)
 				move(anchor);
+			for (HeldPin& pin : g_held)
+				move(pin.spot);
 			CommitPinFreeAnchors();
 		}
 
@@ -3482,8 +3535,12 @@ namespace CodexUI
 			if (!info)
 				return;
 
+			// Pinned by the player while still held: this is that pin.
+			if (!restoring)
+				std::erase_if(g_held, [&](const HeldPin& pin) { return CodexSearchRows::SameName(pin.key, info->key); });
+
 			const int index = PinCount();
-			if (index >= kMaxPins || !g_pins[index].widget)
+			if (index + static_cast<int>(g_held.size()) >= kMaxPins || !g_pins[index].widget)
 				return;
 
 			// The first pin starts out; one added to tucked pins is tucked with them.
@@ -3528,62 +3585,45 @@ namespace CodexUI
 				CommitPinnedRecipes();
 		}
 
-		// Puts the saved pins back, once the recipe list is ready. A saved recipe
-		// the game no longer has is dropped with a log line, and the pins after it
-		// move up a slot with their saved spots, as when one is unpinned.
+		// Puts back the held pins the recipe list has, in saved order, after any
+		// already up. The others stay held and saved.
 		void RestorePinnedRecipes(IModLoaderImGui* imgui)
 		{
-			const std::vector<std::string> keys = CodexPinSet::FromSlots(g_savedPins);
-			if (keys.empty() || AnyPinned())
+			const std::shared_ptr<const CodexRecipes::Catalogue> catalogue = CodexRecipes::GetCatalogue();
+			if (!catalogue || g_held.empty())
 				return;
 
-			PinAnchor savedSpots[kMaxPins];
-			for (int k = 0; k < kMaxPins; ++k)
-				savedSpots[k] = g_pinSettings.freeAnchors[k];
-
-			int restored = 0;
-			for (size_t i = 0; i < keys.size(); ++i)
+			const int up = PinCount();
+			const std::vector<HeldPin> back = CodexPinSet::Revive(g_held, up,
+				[&](const HeldPin& pin) { return catalogue->Key(pin.key) != nullptr; });
+			for (const HeldPin& saved : back)
 			{
-				CodexRecipes::RecipeInfo info;
-				if (!CodexRecipes::FindByKey(keys[i], info))
-				{
-					LOG_INFO("CodexUI: saved pin '%s' is no longer a recipe; dropped.", keys[i].c_str());
+				const int at = PinCount();
+				PinRecipe(imgui, catalogue->Key(saved.key)->nativeRecipe, true);
+				if (PinCount() == at)
 					continue;
-				}
-
-				PinRecipe(imgui, info.nativeRecipe, true);
-				if (PinCount() == restored)
-					continue;
-				g_pinSettings.freeAnchors[restored] = savedSpots[i];
+				g_pinSettings.freeAnchors[at] = saved.spot;
 
 				// Back as it was left: a collapsed pin starts as its title bar.
-				if (i < g_savedCollapsed.size() && g_savedCollapsed[i] == '1')
+				if (saved.collapsed)
 				{
-					PinSlot& pin = g_pins[restored];
+					PinSlot& pin = g_pins[at];
 					pin.collapsed = true;
 					pin.collapseT = 0.0f;
 					SizeForCollapse(imgui, pin);
 				}
-				++restored;
 			}
 
-			const int saved = static_cast<int>(keys.size());
-			LOG_INFO("CodexUI: restored %d of %d saved pin(s).", restored, saved);
+			for (const HeldPin& pin : g_held)
+				LOG_INFO("CodexUI: saved pin '%s' matches no recipe; kept.", pin.key.c_str());
+			LOG_INFO("CodexUI: restored %d saved pin(s), %d kept without a window.",
+				static_cast<int>(back.size()), static_cast<int>(g_held.size()));
 
-			// Nothing came back: the saved copies are left alone, as the recipe list
-			// may be at fault rather than the saved pins. The next pin or unpin
-			// saves what is up.
-			if (restored > 0 && restored < saved)
+			// Pins that came back behind others changed the saved order.
+			if (up > 0 && !back.empty())
 			{
-				// The saved copies match what is up again.
-				if (g_pinSettings.free)
-				{
-					// Slot 0's spot stays for the next first pin, as in UnpinSlot.
-					for (int k = restored > 1 ? restored : 1; k < saved; ++k)
-						g_pinSettings.freeAnchors[k] = PinAnchor{};
-					CommitPinFreeAnchors();
-				}
 				CommitPinnedRecipes();
+				CommitPinFreeAnchors();
 			}
 		}
 
@@ -3598,6 +3638,7 @@ namespace CodexUI
 				return;
 			if (count == 1)
 				UntuckNow();
+			CodexPinSet::Unpinned(g_held, index);
 			for (int k = index; k + 1 < count; ++k)
 			{
 				g_pins[k].nativeRecipe = g_pins[k + 1].nativeRecipe;
@@ -3938,6 +3979,8 @@ namespace CodexUI
 			const bool free = g_pinSettings.free;
 			for (int k = PinCount() - 1; k >= 0; --k)
 				UnpinSlot(k, false);
+			// Closing every pin closes the held ones too.
+			g_held.clear();
 			if (free)
 				CommitPinFreeAnchors();
 			CommitPinnedRecipes();
@@ -4431,7 +4474,7 @@ namespace CodexUI
 			g_selectedBuildingGroup.clear();
 			g_requestedTab = DetailTab::None;
 			g_requestedTier = 0;
-			g_restoreWaiting = false;
+			g_restoreCatalogue.reset();
 			g_restoreRender = false;
 			g_closeRender = false;
 			ResetGoToItem();
@@ -4509,7 +4552,6 @@ namespace CodexUI
 		RegisterPinSlots(self);
 		RegisterPinLayerArrow(self);
 		LoadSavedPins();
-		g_restoreWaiting = true;
 		self->hooks->UI->RegisterOnConfigChanged(self, &OnConfigChanged);
 
 		if (self->hooks->Input)
@@ -4531,12 +4573,13 @@ namespace CodexUI
 		TickGoButton();
 		TickSearchTrack();
 
-		if (!g_restoreWaiting || !CodexRecipes::IsReady())
+		const std::shared_ptr<const CodexRecipes::Catalogue> catalogue = CodexRecipes::GetCatalogue();
+		if (!catalogue || catalogue == g_restoreCatalogue)
 			return;
 
-		// The recipes are known, so the saved pins can be made. That takes the
+		// A new recipe list, so saved pins may be able to be made. That takes the
 		// render thread, which the closer widget gives.
-		g_restoreWaiting = false;
+		g_restoreCatalogue = catalogue;
 		g_restoreRender = true;
 		if (g_self && g_self->hooks->UI && g_closerWidget)
 			g_self->hooks->UI->SetWidgetVisible(g_closerWidget, true);

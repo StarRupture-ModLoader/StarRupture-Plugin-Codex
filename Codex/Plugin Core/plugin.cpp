@@ -85,7 +85,7 @@ static void OnExperienceLoadComplete()
 		return;
 
 	SDK::UWorld* world = PluginSdkRuntime::GetWorld();
-	if (!world || world->GetName() != "ChimeraMain")
+	if (!world || _stricmp(world->GetName().c_str(), "ChimeraMain") != 0)
 	{
 		LOG_DEBUG("OnExperienceLoadComplete: ignored (not in ChimeraMain map)");
 		return;

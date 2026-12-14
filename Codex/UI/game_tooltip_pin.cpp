@@ -328,7 +328,7 @@ namespace CodexTooltipPin
 				why = "the tooltip names no input action table";
 				return found;
 			}
-			if (!table->RowStruct || table->RowStruct->GetName() != "CommonInputActionDataBase")
+			if (!table->RowStruct || !EqualsNoCase(table->RowStruct->GetName(), "CommonInputActionDataBase"))
 			{
 				why = "the tooltip's action table is not one of input actions";
 				return found;

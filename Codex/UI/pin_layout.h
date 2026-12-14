@@ -634,6 +634,14 @@ namespace CodexSearchRows
 {
 	// ASCII letters only: bytes of a multi-byte character are left as they are,
 	// whatever locale the process has set.
+	inline std::string ToLower(const std::string& text);
+
+	// The game's names ignore case, and how one is spelled can differ between runs.
+	inline bool SameName(const std::string& a, const std::string& b)
+	{
+		return ToLower(a) == ToLower(b);
+	}
+
 	inline std::string ToLower(const std::string& text)
 	{
 		std::string out(text);

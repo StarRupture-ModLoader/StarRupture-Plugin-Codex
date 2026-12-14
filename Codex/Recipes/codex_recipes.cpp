@@ -600,7 +600,7 @@ namespace CodexRecipes
 
 			// Buildings without real recipes yet (Chemical Processor, Player, ...)
 			// ship a CR_PlaceholderCraftingRecipe - not something to list.
-			if (recipeName.find("Placeholder") != std::string::npos)
+			if (ToLower(recipeName).find("placeholder") != std::string::npos)
 			{
 				outReason = "recipe asset name contains 'Placeholder'";
 				return false;
@@ -699,16 +699,23 @@ namespace CodexRecipes
 			// Case-sensitive: asset names are PascalCase, and this must not
 			// match inside words like "Frontier".
 			static const std::regex kTierWord(R"(_?Tier_?(\d*))");
-			static const std::regex kTierShort(R"(_T(\d+)(?=_|$))");
+			// For a name the game spells in another case this run; the underscore
+			// or the number keeps it off "Frontier".
+			static const std::regex kTierAnyCase(R"((?:_Tier_?(\d*)|Tier_?(\d+))(?=_|$))", std::regex::icase);
+			static const std::regex kTierShort(R"(_T(\d+)(?=_|$))", std::regex::icase);
 
 			std::string key = std::regex_replace(assetName, kVariantSuffix, "");
 			int tier = 1;
 
 			std::smatch match;
-			if (std::regex_search(key, match, kTierWord) || std::regex_search(key, match, kTierShort))
+			if (std::regex_search(key, match, kTierWord) || std::regex_search(key, match, kTierShort) ||
+				std::regex_search(key, match, kTierAnyCase))
 			{
-				if (match[1].matched && match[1].length() > 0)
-					tier = (std::max)(1, std::atoi(match[1].str().c_str()));
+				for (size_t group = 1; group < match.size(); ++group)
+				{
+					if (match[group].matched && match[group].length() > 0)
+						tier = (std::max)(1, std::atoi(match[group].str().c_str()));
+				}
 				key = match.prefix().str() + match.suffix().str();
 			}
 
@@ -1048,14 +1055,10 @@ namespace CodexRecipes
 		if (key.empty() || !catalogue)
 			return false;
 
-		for (const RecipeInfo& recipe : catalogue->recipes)
-		{
-			if (recipe.key == key)
-			{
-				outRecipe = recipe;
-				return true;
-			}
-		}
-		return false;
+		const RecipeInfo* recipe = catalogue->Key(key);
+		if (!recipe)
+			return false;
+		outRecipe = *recipe;
+		return true;
 	}
 }

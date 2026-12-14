@@ -164,9 +164,10 @@ namespace CodexFields
 		key = item->GetName();
 		constexpr std::string_view kDefaultPrefix = "Default__";
 		constexpr std::string_view kClassSuffix = "_C";
-		if (key.starts_with(kDefaultPrefix))
+		if (_strnicmp(key.c_str(), kDefaultPrefix.data(), kDefaultPrefix.size()) == 0)
 			key.erase(0, kDefaultPrefix.size());
-		if (key.ends_with(kClassSuffix))
+		if (key.size() >= kClassSuffix.size() &&
+			_stricmp(key.c_str() + key.size() - kClassSuffix.size(), kClassSuffix.data()) == 0)
 			key.erase(key.size() - kClassSuffix.size());
 		return key;
 	}

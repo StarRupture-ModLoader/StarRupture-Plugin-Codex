@@ -112,12 +112,13 @@ namespace CodexRecipes
 			return found == natives.end() ? nullptr : found->second;
 		}
 
-		// By RecipeInfo::key; the first in order, should two share one.
+		// By RecipeInfo::key in lower case (a key is a game name, so its case does
+		// not count); the first in order, should two share one.
 		std::unordered_map<std::string, const RecipeInfo*> keys;
 
 		const RecipeInfo* Key(const std::string& key) const
 		{
-			const auto found = keys.find(key);
+			const auto found = keys.find(CodexSearchRows::ToLower(key));
 			return found == keys.end() ? nullptr : found->second;
 		}
 
@@ -141,7 +142,7 @@ namespace CodexRecipes
 			if (recipe.nativeRecipe)
 				catalogue->natives.emplace(recipe.nativeRecipe, &recipe);
 			if (!recipe.key.empty())
-				catalogue->keys.emplace(recipe.key, &recipe);
+				catalogue->keys.emplace(CodexSearchRows::ToLower(recipe.key), &recipe);
 			if (!recipe.output.HasItem())
 				continue;
 			const RecipeInfo*& producer = catalogue->producers[recipe.output.uniqueItemName];

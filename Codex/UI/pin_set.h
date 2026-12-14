@@ -4,8 +4,14 @@
 // slot (PinnedRecipe1..8), each holding the recipe's key (its asset name,
 // which survives a game update where a runtime pointer does not). The loader's
 // config table keeps 255 characters per value, so one value per pin cannot
-// lose a pin the way a single joined string could. A pure function of the
-// keys: no ImGui, no game, so it can be tested on its own.
+// lose a pin the way a single joined string could. No ImGui, no game, so it
+// can be tested on its own.
+//
+// A saved pin whose recipe the game does not list is "held": it has no window,
+// but it keeps its slot, its place in the order and what was saved with it
+// until a recipe matches or the player closes every pin.
+
+#include "pin_layout.h"
 
 #include <algorithm>
 #include <string>
@@ -38,8 +44,9 @@ namespace CodexPinSet
 		return slots;
 	}
 
-	// The keys in the slots, in slot order: blank slots and repeats are dropped
-	// (a hand-edited file may have either) and spaces around a key are trimmed.
+	// The keys in the slots, in slot order: blank slots and repeats (in any
+	// case) are dropped (a hand-edited file may have either) and spaces around a
+	// key are trimmed.
 	inline std::vector<std::string> FromSlots(const std::vector<std::string>& slots)
 	{
 		std::vector<std::string> keys;
@@ -52,7 +59,8 @@ namespace CodexPinSet
 				--last;
 
 			const std::string key = slot.substr(first, last - first);
-			if (!key.empty() && std::find(keys.begin(), keys.end(), key) == keys.end())
+			if (!key.empty() && std::none_of(keys.begin(), keys.end(),
+					[&](const std::string& other) { return CodexSearchRows::SameName(key, other); }))
 				keys.push_back(key);
 		}
 		return keys;
@@ -102,5 +110,85 @@ namespace CodexPinSet
 
 		migrated = true;
 		return ToSlots(old, slotCount);
+	}
+
+	// A held pin. `Spot` is its ungrouped position; `before` is how many of the
+	// pins that are up come before it in the saved order. A list of held pins is
+	// in saved order.
+	template <class Spot>
+	struct Held
+	{
+		std::string key;
+		bool        collapsed = false;
+		Spot        spot{};
+		int         before = 0;
+	};
+
+	// The values of the pins that are up (`up`) and of the held ones (`own`, one
+	// per held pin) in saved order, at most `slotCount`. Values in `up` past the
+	// pins that are up follow the held ones.
+	template <class Values, class Spot>
+	Values Interleave(const Values& up, const Values& own, const std::vector<Held<Spot>>& held, size_t slotCount)
+	{
+		Values out;
+		size_t u = 0, h = 0;
+		while (out.size() < slotCount && (u < up.size() || h < held.size()))
+		{
+			if (h < held.size() && (u >= up.size() || static_cast<size_t>(held[h].before) + h <= out.size()))
+				out.push_back(own[h++]);
+			else
+				out.push_back(up[u++]);
+		}
+		return out;
+	}
+
+	// The reverse, for values read by saved slot: each held pin takes its spot,
+	// and the rest are returned in order.
+	template <class Spot>
+	std::vector<Spot> TakeSpots(const std::vector<Spot>& saved, std::vector<Held<Spot>>& held)
+	{
+		std::vector<Spot> up;
+		size_t h = 0;
+		for (size_t slot = 0; slot < saved.size(); ++slot)
+		{
+			if (h < held.size() && static_cast<size_t>(held[h].before) + h == slot)
+				held[h++].spot = saved[slot];
+			else
+				up.push_back(saved[slot]);
+		}
+		return up;
+	}
+
+	// The pin that was up at `index` is gone.
+	template <class Spot>
+	void Unpinned(std::vector<Held<Spot>>& held, int index)
+	{
+		for (Held<Spot>& pin : held)
+		{
+			if (pin.before > index)
+				--pin.before;
+		}
+	}
+
+	// Takes out the held pins that `matches` accepts, in saved order; they go
+	// after the `upCount` pins already up.
+	template <class Spot, class Matches>
+	std::vector<Held<Spot>> Revive(std::vector<Held<Spot>>& held, int upCount, Matches matches)
+	{
+		std::vector<Held<Spot>> back, rest;
+		for (Held<Spot>& pin : held)
+		{
+			if (matches(pin))
+			{
+				back.push_back(pin);
+				continue;
+			}
+			// With no pin up, the ones coming back keep their place around it.
+			if (upCount == 0)
+				pin.before = static_cast<int>(back.size());
+			rest.push_back(pin);
+		}
+		held = rest;
+		return back;
 	}
 }
