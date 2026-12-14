@@ -191,4 +191,18 @@ namespace CodexPinSet
 		held = rest;
 		return back;
 	}
+
+	// A pin Revive took out that could not be pinned goes back to its place,
+	// with `index` pins up before it.
+	template <class Spot>
+	void Rehold(std::vector<Held<Spot>>& held, Held<Spot> pin, int index)
+	{
+		const auto at = std::find_if(held.begin(), held.end(),
+			[&](const Held<Spot>& other) { return other.before > index; });
+		// The later ones were counting it among the pins up.
+		for (auto it = at; it != held.end(); ++it)
+			--it->before;
+		pin.before = index;
+		held.insert(at, pin);
+	}
 }

@@ -1175,6 +1175,32 @@ int main()
 		CodexPinSet::Unpinned(held, 0);
 		Check(save({ "DA_Wire", "DA_Rod" }) == Keys({ "DA_Gone", "DA_Wire", "DA_Rod" }),
 			"it survives unpinning another recipe", "unpin");
+
+		// Spots are saved by slot: the held pin takes its own, the rest keep order.
+		held = { { "DA_Gone", false, 0, 1 } };
+		Check(CodexPinSet::TakeSpots(std::vector<int>{ 10, 20, 30 }, held) == std::vector<int>({ 10, 30 }) &&
+			held[0].spot == 20, "each pin takes the spot of its slot", "spots");
+
+		// A pin that comes back but cannot be pinned keeps its place.
+		const Keys all = { "DA_A", "DA_B", "DA_C", "DA_D" };
+		const auto every = [](const Pin& pin) { return pin.key != "DA_C"; };
+		for (const std::string& declined : { "DA_A", "DA_B", "DA_D" })
+		{
+			held = { { "DA_A" }, { "DA_B" }, { "DA_C" }, { "DA_D" } };
+			back = CodexPinSet::Revive(held, 0, every);
+			Keys up;
+			for (const Pin& pin : back)
+			{
+				if (pin.key == declined)
+					CodexPinSet::Rehold(held, pin, static_cast<int>(up.size()));
+				else
+					up.push_back(pin.key);
+			}
+			Keys own;
+			for (const Pin& pin : held)
+				own.push_back(pin.key);
+			Check(CodexPinSet::Interleave(up, own, held, 8) == all, "a declined pin keeps its place", declined);
+		}
 	}
 
 	printf("pin layer arrow\n");

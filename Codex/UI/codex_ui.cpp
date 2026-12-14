@@ -187,13 +187,18 @@ namespace CodexUI
 		void RightClickPin(IModLoaderImGui* imgui, const std::string& uniqueItemName, void* recipe);
 
 
+		bool AnyPinHeld();
+
 		// Hover text for a pin that can't be made, nullptr otherwise. The Pin
 		// button and every right-click row share it.
 		const char* PinRefusedTip(PinVerdict verdict)
 		{
 			switch (verdict)
 			{
-			case PinVerdict::Full:          return "All pin slots are in use - unpin a recipe first.";
+			case PinVerdict::Full:
+				return AnyPinHeld()
+					? "All pin slots are in use, some by saved pins with no recipe right now. Unpin one, or Ctrl + X on a pin to close all."
+					: "All pin slots are in use - unpin a recipe first.";
 			case PinVerdict::AlreadyPinned: return "Already pinned.";
 			default:                        return nullptr;
 			}
@@ -1992,21 +1997,29 @@ namespace CodexUI
 			else if (!pinned)
 				imgui->SetItemTooltip("Keep this recipe on screen while you play. Right-click an item to pin its recipe.");
 
-			// With every slot held, no pin is up to close them from.
-			if (HeldPinsFillSlots())
-			{
-				imgui->SameLine(0.0f, -1.0f);
-				if (imgui->SmallButton("Close all pins"))
-					CloseAllPins();
-				imgui->SetItemTooltip("None of your saved pins matches a recipe in this game. Closing them frees their slots.");
-			}
-
 			imgui->SameLine(0.0f, -1.0f);
 			RenderLaunchPlannerButton(imgui, *info);
 			RenderGoToItemButton(imgui, info->output.uniqueItemName);
 
 			imgui->SameLine(0.0f, 12.0f);
 			imgui->SeparatorText(info->displayName.c_str());
+
+			// With every slot held, no pin is up to close them from. On its own
+			// line so Planner stays put, and it takes a second click.
+			if (HeldPinsFillSlots())
+			{
+				static bool armed = false;
+				if (imgui->SmallButton(armed ? "Click again to close all pins###CodexCloseAll"
+						: "Close all pins###CodexCloseAll"))
+				{
+					if (armed)
+						CloseAllPins();
+					armed = !armed;
+				}
+				else if (!imgui->IsItemHovered())
+					armed = false;
+				imgui->SetItemTooltip("None of your saved pins matches a recipe in this game. Closing them frees their slots.");
+			}
 
 			if (info->hasTierVariants)
 				RenderRecipeTierTabs(imgui, info);
@@ -2833,6 +2846,11 @@ namespace CodexUI
 					ask == PinVerdict::Full ? "all pin slots are in use" : "already pinned");
 		}
 
+		bool AnyPinHeld()
+		{
+			return !g_held.empty();
+		}
+
 		bool HeldPinsFillSlots()
 		{
 			return PinCount() == 0 && static_cast<int>(g_held.size()) >= kMaxPins;
@@ -3610,6 +3628,9 @@ namespace CodexUI
 				return;
 
 			const int up = PinCount();
+			// A changed pin edge moves the saved spots while they are all still held.
+			if (up == 0 && g_pinSwitchPending)
+				SwitchSpotsWithoutPins();
 			const std::vector<HeldPin> back = CodexPinSet::Revive(g_held, up,
 				[&](const HeldPin& pin) { return catalogue->Key(pin.key) != nullptr; });
 			for (const HeldPin& saved : back)
@@ -3617,7 +3638,10 @@ namespace CodexUI
 				const int at = PinCount();
 				PinRecipe(imgui, catalogue->Key(saved.key)->nativeRecipe, true);
 				if (PinCount() == at)
+				{
+					CodexPinSet::Rehold(g_held, saved, at);
 					continue;
+				}
 				g_pinSettings.freeAnchors[at] = saved.spot;
 
 				// Back as it was left: a collapsed pin starts as its title bar.
@@ -3633,7 +3657,7 @@ namespace CodexUI
 			for (const HeldPin& pin : g_held)
 				LOG_INFO("CodexUI: saved pin '%s' matches no recipe; kept.", pin.key.c_str());
 			LOG_INFO("CodexUI: restored %d saved pin(s), %d kept without a window.",
-				static_cast<int>(back.size()), static_cast<int>(g_held.size()));
+				PinCount() - up, static_cast<int>(g_held.size()));
 
 			// Pins that came back behind others changed the saved order.
 			if (up > 0 && !back.empty())

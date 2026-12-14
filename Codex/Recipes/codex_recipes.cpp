@@ -699,8 +699,8 @@ namespace CodexRecipes
 			// Case-sensitive: asset names are PascalCase, and this must not
 			// match inside words like "Frontier".
 			static const std::regex kTierWord(R"(_?Tier_?(\d*))");
-			// For a name the game spells in another case this run; the underscore
-			// or the number keeps it off "Frontier".
+			// For a name the game spells in another case this run; it needs an
+			// underscore or a number, so a plain "Frontier" is not a tier.
 			static const std::regex kTierAnyCase(R"((?:_Tier_?(\d*)|Tier_?(\d+))(?=_|$))", std::regex::icase);
 			static const std::regex kTierShort(R"(_T(\d+)(?=_|$))", std::regex::icase);
 
