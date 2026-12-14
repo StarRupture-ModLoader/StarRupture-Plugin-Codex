@@ -12,7 +12,7 @@ jobs:
   release:
     permissions:
       contents: write
-    uses: StarRupture-ModLoader/StarRupture-Plugin-SDK/.github/workflows/plugin-release.yml@44f1e578d20ec9ffc157af049765ad007b549a16
+    uses: StarRupture-ModLoader/StarRupture-Plugin-SDK/.github/workflows/plugin-release.yml@431205a983872bcea04f71fff0bc9f08c474e5e0
     with:
       plugin_name: Codex
       solution_file: StarRupture-Plugin-Codex.sln
