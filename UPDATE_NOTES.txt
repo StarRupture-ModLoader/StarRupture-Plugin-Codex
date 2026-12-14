@@ -1,4 +1,5 @@
 - Less frame cost while Codex Search, the Buildings tab or pins are open.
 - Pinned recipe windows and the recipe you had open now survive loading a save again.
+- Saved pins are no longer lost when the game spells a recipe name differently between sessions.
 - Fixed a possible crash in the optional tooltip rows after the latest game update.
 - Needs Mod Loader 1.24.0 or newer.

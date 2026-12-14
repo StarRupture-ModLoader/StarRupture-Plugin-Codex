@@ -167,6 +167,8 @@ namespace CodexUI
 		void PinRecipe(IModLoaderImGui* imgui, void* nativeRecipe, bool restoring = false);
 		void RestorePinnedRecipes(IModLoaderImGui* imgui);
 		void CommitPinnedRecipes();
+		void CloseAllPins();
+		bool HeldPinsFillSlots();
 		void CommitPinCollapsed();
 		void ArrangePins(IModLoaderImGui* imgui);
 		bool IsPinned(void* nativeRecipe);
@@ -1990,6 +1992,15 @@ namespace CodexUI
 			else if (!pinned)
 				imgui->SetItemTooltip("Keep this recipe on screen while you play. Right-click an item to pin its recipe.");
 
+			// With every slot held, no pin is up to close them from.
+			if (HeldPinsFillSlots())
+			{
+				imgui->SameLine(0.0f, -1.0f);
+				if (imgui->SmallButton("Close all pins"))
+					CloseAllPins();
+				imgui->SetItemTooltip("None of your saved pins matches a recipe in this game. Closing them frees their slots.");
+			}
+
 			imgui->SameLine(0.0f, -1.0f);
 			RenderLaunchPlannerButton(imgui, *info);
 			RenderGoToItemButton(imgui, info->output.uniqueItemName);
@@ -2820,6 +2831,11 @@ namespace CodexUI
 			else
 				LOG_INFO("CodexUI: right-click pin of '%s' refused: %s.", uniqueItemName.c_str(),
 					ask == PinVerdict::Full ? "all pin slots are in use" : "already pinned");
+		}
+
+		bool HeldPinsFillSlots()
+		{
+			return PinCount() == 0 && static_cast<int>(g_held.size()) >= kMaxPins;
 		}
 
 		// Held pins keep their slots.
@@ -3975,6 +3991,11 @@ namespace CodexUI
 				UnpinSlot(index);
 				return;
 			}
+			CloseAllPins();
+		}
+
+		void CloseAllPins()
+		{
 			// One save for all of them, not one per pin.
 			const bool free = g_pinSettings.free;
 			for (int k = PinCount() - 1; k >= 0; --k)

@@ -1144,6 +1144,39 @@ int main()
 		Check(migrated && CodexPinSet::FromSlots(moved).back() == "CR_Half", "a cut old value migrates what it holds", "migrate cut");
 	}
 
+	printf("saved pins that match no recipe\n");
+	{
+		using Keys = std::vector<std::string>;
+		using Pin = CodexPinSet::Held<int>;
+		CodexRecipes::RecipeInfo a, c;
+		a.key = "DA_Plate";
+		c.key = "DA_Wire";
+		const auto catalogue = CodexRecipes::MakeCatalogue({ a, c }, {});
+		const auto matches = [&](const Pin& pin) { return catalogue->Key(pin.key) != nullptr; };
+
+		std::vector<Pin> held = { { "da_PLATE" } };
+		std::vector<Pin> back = CodexPinSet::Revive(held, 0, matches);
+		Check(held.empty() && back.size() == 1 && catalogue->Key(back[0].key),
+			"a saved name differing only in case restores", "case");
+
+		held = { { "DA_Plate" }, { "DA_Gone" }, { "DA_Wire" } };
+		back = CodexPinSet::Revive(held, 0, matches);
+		Check(back.size() == 2 && held.size() == 1 && held[0].key == "DA_Gone", "only the unmatched pin stays held", "held");
+
+		const auto save = [&](const Keys& up)
+		{
+			const Keys own = { held[0].key };
+			return CodexPinSet::FromSlots(CodexPinSet::ToSlots(CodexPinSet::Interleave(up, own, held, 8), 8));
+		};
+		Check(save({ "DA_Plate", "DA_Wire" }) == Keys({ "DA_Plate", "DA_Gone", "DA_Wire" }),
+			"an unmatched pin survives a save in its place", "save");
+		Check(save({ "DA_Plate", "DA_Wire", "DA_Rod" }) == Keys({ "DA_Plate", "DA_Gone", "DA_Wire", "DA_Rod" }),
+			"it survives pinning another recipe", "pin");
+		CodexPinSet::Unpinned(held, 0);
+		Check(save({ "DA_Wire", "DA_Rod" }) == Keys({ "DA_Gone", "DA_Wire", "DA_Rod" }),
+			"it survives unpinning another recipe", "unpin");
+	}
+
 	printf("pin layer arrow\n");
 	{
 		// The arrow shows while a menu is up and a pin is; the tuck needs only a pin.
