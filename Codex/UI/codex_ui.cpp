@@ -386,13 +386,17 @@ namespace CodexUI
 
 		void RenderCloserWidget(IModLoaderImGui* imgui)
 		{
-			// Taken even when Codex is off, so a press is never applied later.
-			const int tuckPresses = g_tuckKeyPresses.exchange(0);
 			if (!CodexFields::RecipeCodex.On())
+			{
+				// Dropped, so a press is never applied later.
+				g_tuckKeyPresses.store(0);
 				return;
+			}
 
 			if (g_self && g_self->hooks->UI && g_closerWidget)
 				g_self->hooks->UI->SetWidgetVisible(g_closerWidget, false);
+			// Taken after the hide: a press that lands later shows the widget again.
+			const int tuckPresses = g_tuckKeyPresses.exchange(0);
 			if (g_restoreRender.exchange(false))
 				RestorePinnedRecipes(imgui);
 			ApplyTuckKey(tuckPresses);
@@ -2481,6 +2485,23 @@ namespace CodexUI
 		// The arrow and the tuck, as of the last UpdatePinLayer.
 		CodexPinLayout::PinLayerState g_layerState;
 
+		// Registers the tuck key as the config has it, in place of the one bound
+		// before. The loader's own rebind misses a key set after an empty one.
+		void BindTuckKey()
+		{
+			if (!g_self || !g_self->hooks->Input)
+				return;
+
+			if (!g_tuckKeyBound.empty())
+				g_self->hooks->Input->UnregisterKeybindByName(g_tuckKeyBound.c_str(), EModKeyEvent::Pressed, &OnTuckKeyPressed);
+			g_tuckKeyBound = g_tuckKeyShown;
+			if (!g_tuckKeyBound.empty())
+			{
+				LOG_DEBUG("CodexUI: registering tuck keybind '%s'", g_tuckKeyBound.c_str());
+				g_self->hooks->Input->RegisterKeybindByName(g_tuckKeyBound.c_str(), EModKeyEvent::Pressed, &OnTuckKeyPressed);
+			}
+		}
+
 		void SetPinLayerArrowShown(bool shown)
 		{
 			if (shown == g_layerShown || !g_layerWidget || !g_self || !g_self->hooks->UI)
@@ -2795,6 +2816,7 @@ namespace CodexUI
 			if (strcmp(key, "TuckKey") == 0)
 			{
 				g_tuckKeyShown = newValue;
+				BindTuckKey();
 				return;
 			}
 
@@ -3146,18 +3168,12 @@ namespace CodexUI
 		void UntuckNow()
 		{
 			CommitPinsTucked(false);
+			g_tuckEase = false;
 			if (g_tuckT > 0.0f)
 			{
 				g_tuckT = 0.0f;
 				SetPinsHidden(false);
 			}
-		}
-
-		// What the arrow's click does: flips the player's tuck. A saved tuck still
-		// waiting for its pins counts as tucked.
-		void ToggleTuck()
-		{
-			CommitPinsTucked(!(g_pinsTucked.load(std::memory_order_relaxed) || g_tuckRestore));
 		}
 
 		// The tuck key's presses since the last frame. Two undo each other, and with
@@ -3166,8 +3182,12 @@ namespace CodexUI
 		{
 			if (presses % 2 == 0 || PinCount() == 0 || !g_layerWidget)
 				return;
-			g_tuckEase = true;
-			ToggleTuck();
+			// A saved tuck still waiting for its pins counts as tucked.
+			const bool tucked = !(g_pinsTucked.load(std::memory_order_relaxed) || g_tuckRestore);
+			CommitPinsTucked(tucked);
+			// Only when the pins have somewhere to go, so a tuck undone before it
+			// moved leaves nothing to ease.
+			g_tuckEase = tucked ? g_tuckT < 1.0f : g_tuckT > 0.0f;
 		}
 
 		// Advances every glide and asks for the window at its eased spot, once
@@ -4504,7 +4524,10 @@ namespace CodexUI
 			imgui->GetItemRectMax(&maxX, &maxY);
 			const bool hovered = imgui->IsItemHovered();
 			if (clicked)
-				ToggleTuck();
+			{
+				CommitPinsTucked(!g_pinsTucked.load(std::memory_order_relaxed));
+				g_tuckEase = false;
+			}
 			const bool tucked = g_pinsTucked.load(std::memory_order_relaxed);
 			if (!placing)
 				DrawIconCentred(imgui, imgui->GetWindowDrawList(), tucked ? kIconUntuck : kIconTuck,
@@ -4520,7 +4543,14 @@ namespace CodexUI
 				if (g_tuckKeyShown.empty())
 					snprintf(tip, sizeof(tip), "%s", action);
 				else
-					snprintf(tip, sizeof(tip), "%s (%s)", action, g_tuckKeyShown.c_str());
+				{
+					// The key is printed with a backtick; the loader calls it Tilde.
+					std::string label = g_tuckKeyShown;
+					const size_t tilde = label.find("Tilde");
+					if (tilde != std::string::npos)
+						label.replace(tilde, 5, "`");
+					snprintf(tip, sizeof(tip), "%s (%s)", action, label.c_str());
+				}
 				imgui->SetTooltip(tip);
 			}
 
@@ -4706,12 +4736,7 @@ namespace CodexUI
 			LOG_DEBUG("CodexUI: registering codex keybind '%s'", codexKey);
 			self->hooks->Input->RegisterKeybindByName(codexKey, EModKeyEvent::Pressed, &OnCodexKeyPressed);
 
-			if (!g_tuckKeyShown.empty())
-			{
-				g_tuckKeyBound = g_tuckKeyShown;
-				LOG_DEBUG("CodexUI: registering tuck keybind '%s'", g_tuckKeyBound.c_str());
-				self->hooks->Input->RegisterKeybindByName(g_tuckKeyBound.c_str(), EModKeyEvent::Pressed, &OnTuckKeyPressed);
-			}
+			BindTuckKey();
 		}
 
 		LOG_INFO("CodexUI: search, detail and pin windows registered");

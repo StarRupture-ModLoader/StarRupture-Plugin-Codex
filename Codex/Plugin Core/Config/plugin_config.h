@@ -9,7 +9,7 @@
 namespace CodexConfig
 {
 	// The pins' tuck key, for the config entry and its reader.
-	inline constexpr const char* kDefaultTuckKey = "Shift+Z";
+	inline constexpr const char* kDefaultTuckKey = "Shift+Tilde";
 
 	static const ConfigEntry CONFIG_ENTRIES[] = {
 		{
@@ -38,7 +38,7 @@ namespace CodexConfig
 			"TuckKey",
 			ConfigValueType::Keybind,
 			kDefaultTuckKey,
-			"Key that tucks the pinned recipes away, or brings them back out"
+			"Key that tucks the pinned recipes away, or brings them back out (Tilde is the key above Tab)"
 		},
 		{
 			"Menu",
@@ -159,7 +159,7 @@ namespace CodexConfig
 			"PinsTucked",
 			ConfigValueType::Hidden,
 			"",
-			"Whether the pins are tucked into the pin layer arrow, 1 (tucked) or 0 (empty = not tucked). Set by the arrow"
+			"Whether the pins are tucked into the pin layer arrow, 1 (tucked) or 0 (empty = not tucked). Set by the arrow and the tuck key"
 		},
 		{
 			"Menu",
