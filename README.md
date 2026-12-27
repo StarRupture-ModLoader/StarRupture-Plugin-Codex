@@ -44,7 +44,7 @@ what it produces.
   you add with the Pin button while the pins are tucked is tucked with them; a right-click pin
   brings the pins back out. The first pin after none, and unpinning
   the last one, start the pins out again. `` Shift+` `` (the key above Tab) does the same as the arrow: it
-  tucks all pins to the side and brings them back, also during play with the Codex closed. It does
+  tucks all pins away and brings them back, also during play with the Codex closed. It does
   nothing with no pins or while you are typing. The arrow's tooltip shows the current key, and you
   can change it with `TuckKey` in Codex's config.
 
@@ -178,7 +178,7 @@ keep working, and choices match ignoring case. The dropdowns and the hidden entr
 | `General` | `Enabled` | `true` | Enable or disable Codex |
 | `Menu` | `SearchKey` | `N` | Key to open the recipe search box |
 | `Menu` | `CodexKey` | `Shift+N` | Key to open (or close) the full Codex window |
-| `Menu` | `TuckKey` | `Shift+Tilde` | Key that tucks all pins to the side or brings them back (`Tilde` is the key above Tab) |
+| `Menu` | `TuckKey` | `Shift+Tilde` | Key that tucks all pins away or brings them back (`Tilde` is the key above Tab) |
 | `Menu` | `EscapeCloses` | `true` | Whether `Esc` closes the full Codex window. `Esc` always closes the search box |
 | `Menu` | `GamePinKey` | `RightMouseButton` | Key that pins the item in the game's open item tooltip (recipe station, delivery panel, machine menus) |
 | `Menu` | `GamePlannerKey` | `Ctrl+RightMouseButton` | Key that opens the planner for the item in the game's open item tooltip, the same page as the Planner button |
