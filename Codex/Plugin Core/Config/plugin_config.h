@@ -8,6 +8,9 @@
 
 namespace CodexConfig
 {
+	// The pins' tuck key, for the config entry and its reader.
+	inline constexpr const char* kDefaultTuckKey = "Shift+Z";
+
 	static const ConfigEntry CONFIG_ENTRIES[] = {
 		{
 			"General",
@@ -29,6 +32,13 @@ namespace CodexConfig
 			ConfigValueType::Keybind,
 			"Shift+N",
 			"Key to open (or close) the full Codex window"
+		},
+		{
+			"Menu",
+			"TuckKey",
+			ConfigValueType::Keybind,
+			kDefaultTuckKey,
+			"Key that tucks the pinned recipes away, or brings them back out"
 		},
 		{
 			"Menu",
@@ -272,6 +282,16 @@ namespace CodexConfig
 			if (s_self && s_self->config->ReadString(s_self, "Menu", "CodexKey", buffer, sizeof(buffer), "Shift+N"))
 				return buffer;
 			return "Shift+N";
+		}
+
+		// Returns the keybind that tucks the pins or brings them out
+		// (default kDefaultTuckKey); empty when cleared.
+		static const char* GetTuckKey()
+		{
+			static char buffer[64];
+			if (s_self && s_self->config->ReadString(s_self, "Menu", "TuckKey", buffer, sizeof(buffer), kDefaultTuckKey))
+				return buffer;
+			return kDefaultTuckKey;
 		}
 
 		// Whether Escape closes the full Codex window; the search box always closes on it.

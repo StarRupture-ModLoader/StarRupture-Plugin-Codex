@@ -43,8 +43,8 @@ namespace CodexUI
 		PluginPanelDesc   g_detailDesc{};
 
 		// Invisible one-frame widget that runs render-thread work handed over
-		// from elsewhere: the detail panel's close, the saved pins' restore and
-		// a pin asked for from a game menu - see RenderCloserWidget.
+		// from elsewhere: the detail panel's close, the saved pins' restore, a pin
+		// asked for from a game menu and the tuck key - see RenderCloserWidget.
 		WidgetHandle      g_closerWidget = nullptr;
 		PluginWindowHints g_closerHints{};
 		PluginWidgetDesc  g_closerDesc{};
@@ -55,6 +55,10 @@ namespace CodexUI
 		// the render thread.
 		std::shared_ptr<const CodexRecipes::Catalogue> g_restoreCatalogue;
 		std::atomic<bool> g_restoreRender{ false };
+
+		// Presses of the tuck key, counted by its callback and taken by the closer
+		// widget.
+		std::atomic<int>  g_tuckKeyPresses{ 0 };
 
 		// Work handed to the closer widget, which runs it on the render thread:
 		// closing the detail panel (CloseDetail) and the item a game menu asked
@@ -208,6 +212,7 @@ namespace CodexUI
 		bool AnyPinned();
 		void UntuckNow();
 		int  PinCount();
+		void ApplyTuckKey(int presses);
 
 		// Rows are keyed by native recipe pointer rather than display name:
 		// tiered recipes (e.g. Titanium Rod in Fabricator Tier 1 and Tier 2)
@@ -381,6 +386,8 @@ namespace CodexUI
 
 		void RenderCloserWidget(IModLoaderImGui* imgui)
 		{
+			// Taken even when Codex is off, so a press is never applied later.
+			const int tuckPresses = g_tuckKeyPresses.exchange(0);
 			if (!CodexFields::RecipeCodex.On())
 				return;
 
@@ -388,6 +395,7 @@ namespace CodexUI
 				g_self->hooks->UI->SetWidgetVisible(g_closerWidget, false);
 			if (g_restoreRender.exchange(false))
 				RestorePinnedRecipes(imgui);
+			ApplyTuckKey(tuckPresses);
 
 			std::string gamePin;
 			{
@@ -480,6 +488,23 @@ namespace CodexUI
 			CloseSearch();
 			g_requestedTab = g_selectedNativeRecipe ? DetailTab::Recipe : DetailTab::Buildings;
 			ShowDetailPanel();
+		}
+
+		// The pins belong to the render thread, so the press is only counted
+		// here and the closer widget, which runs with or without a menu up,
+		// acts on it in the next frame.
+		void OnTuckKeyPressed(EModKey /*key*/, EModKeyEvent event)
+		{
+			if (!CodexFields::RecipeCodex.On())
+				return;
+
+			if (event != EModKeyEvent::Pressed)
+				return;
+			if (!g_self || !g_self->hooks->UI || !g_closerWidget || !InChimeraMain())
+				return;
+
+			g_tuckKeyPresses.fetch_add(1);
+			g_self->hooks->UI->SetWidgetVisible(g_closerWidget, true);
 		}
 
 		// The icon beside a name + sub-line, at the default font: it grows with the
@@ -2438,6 +2463,15 @@ namespace CodexUI
 		// arrow draws the cards shrinking. Render thread only.
 		float g_tuckT = 0.0f;
 
+		// The tuck under way was asked for by its key, so it is animated even with
+		// no arrow on screen. Render thread only.
+		bool g_tuckEase = false;
+
+		// The tuck key as it was registered, which unregisters it even after a
+		// rebind or a clear, and as the config has it now, for the tooltip.
+		std::string g_tuckKeyBound;
+		std::string g_tuckKeyShown;
+
 		// The arrow's window is empty until its spot is worked out, so the first
 		// frames it is shown on are spent measuring: the button is drawn from the
 		// third, once the window has its size and a spot for it.
@@ -2755,6 +2789,12 @@ namespace CodexUI
 			{
 				if (newValue[0] == '\0' && (g_tuckRestore || g_pinsTucked.load(std::memory_order_relaxed)))
 					CodexConfig::Config::SetPinsTucked(true);
+				return;
+			}
+
+			if (strcmp(key, "TuckKey") == 0)
+			{
+				g_tuckKeyShown = newValue;
 				return;
 			}
 
@@ -3111,6 +3151,23 @@ namespace CodexUI
 				g_tuckT = 0.0f;
 				SetPinsHidden(false);
 			}
+		}
+
+		// What the arrow's click does: flips the player's tuck. A saved tuck still
+		// waiting for its pins counts as tucked.
+		void ToggleTuck()
+		{
+			CommitPinsTucked(!(g_pinsTucked.load(std::memory_order_relaxed) || g_tuckRestore));
+		}
+
+		// The tuck key's presses since the last frame. Two undo each other, and with
+		// no pins (or no arrow to tuck into) they are dropped.
+		void ApplyTuckKey(int presses)
+		{
+			if (presses % 2 == 0 || PinCount() == 0 || !g_layerWidget)
+				return;
+			g_tuckEase = true;
+			ToggleTuck();
 		}
 
 		// Advances every glide and asks for the window at its eased spot, once
@@ -4107,7 +4164,8 @@ namespace CodexUI
 
 			g_layerState = CodexPinLayout::PinLayerNow(
 				PinCount(), g_pinsTucked.load(std::memory_order_relaxed), PinsEditable(imgui), g_layerWidget != nullptr);
-			SetPinLayerArrowShown(g_layerState.arrowShown || g_layerState.pinsTucked);
+			// Also while pins brought out with no menu up are still on their way.
+			SetPinLayerArrowShown(g_layerState.arrowShown || g_layerState.pinsTucked || g_tuckT > 0.0f);
 		}
 
 		// What a pinned window shows below its title bar.
@@ -4322,11 +4380,12 @@ namespace CodexUI
 		// are hidden from the first step in until the last step out. With the arrow
 		// not shown (no menu is up) the choice is taken at once, so a tuck that was
 		// on its way when the menu closed finishes, and tucked pins stay tucked.
+		// A tuck asked for by its key is animated there too.
 		void StepTuck(bool tucked)
 		{
 			const bool target = tucked && PinCount() > 0;
 			float t = g_tuckT;
-			if (!g_layerState.arrowShown)
+			if (!g_layerState.arrowShown && !g_tuckEase)
 				t = target ? 1.0f : 0.0f;
 			else
 			{
@@ -4336,6 +4395,8 @@ namespace CodexUI
 			if ((t > 0.0f) != (g_tuckT > 0.0f))
 				SetPinsHidden(t > 0.0f);
 			g_tuckT = t;
+			if (t == (target ? 1.0f : 0.0f))
+				g_tuckEase = false;
 		}
 
 		// While the pins are on their way in or out, each is a card, as wide and
@@ -4357,6 +4418,31 @@ namespace CodexUI
 			}
 		}
 
+		// Where the arrow goes by the pins as last drawn, for an arrow arrowH high;
+		// false when none has been drawn yet.
+		bool PinLayerSpotNow(IModLoaderImGui* imgui, float arrowH, CodexPinLayout::ArrowSpot& spot)
+		{
+			float screenW = 0.0f, screenH = 0.0f;
+			imgui->GetDisplaySize(&screenW, &screenH);
+
+			CodexPinLayout::Point at[kMaxPins];
+			CodexPinLayout::Size sizes[kMaxPins];
+			int count = 0;
+			for (int k = 0; k < PinCount(); ++k)
+			{
+				const PinRect& rect = g_pins[k].rect;
+				if (!rect.valid)
+					continue;
+				at[count] = { rect.x, rect.y };
+				sizes[count] = { rect.w, rect.h };
+				++count;
+			}
+			if (count == 0)
+				return false;
+			spot = CodexPinLayout::PinLayerArrowSpot(at, sizes, count, arrowH, screenW, screenH);
+			return true;
+		}
+
 		// The arrow's window, put on the right edge of the top pin for the next frame.
 		void RenderPinLayerArrow(IModLoaderImGui* imgui)
 		{
@@ -4373,7 +4459,13 @@ namespace CodexUI
 			if (!g_layerState.arrowShown)
 			{
 				g_layerHints.extra_window_flags = kLayerArrowFlags | PluginWindowFlags_NoMouseInputs;
+				const bool wasTucking = g_tuckT > 0.0f;
 				StepTuck(g_pinsTucked.load(std::memory_order_relaxed));
+				// Animated by its key: the cards go to where the arrow would be.
+				const float side = imgui->GetFrameHeight();
+				CodexPinLayout::ArrowSpot spot{};
+				if ((wasTucking || g_tuckT > 0.0f) && g_tuckT < 1.0f && PinLayerSpotNow(imgui, side, spot))
+					DrawTuckingCards(imgui, { spot.at.x - side, spot.at.y - spot.pivotY * side, side, side });
 				return;
 			}
 			g_layerHints.extra_window_flags = kLayerArrowFlags;
@@ -4381,27 +4473,14 @@ namespace CodexUI
 			float winX = 0.0f, winY = 0.0f, winW = 0.0f, winH = 0.0f;
 			imgui->GetWindowPos(&winX, &winY);
 			imgui->GetWindowSize(&winW, &winH);
-			float screenW = 0.0f, screenH = 0.0f;
-			imgui->GetDisplaySize(&screenW, &screenH);
 			float curX = 0.0f, curY = 0.0f;
 			imgui->GetCursorScreenPos(&curX, &curY);
 			const float windowPadY = curY - winY; // the theme's WindowPadding
 
-			CodexPinLayout::Point at[kMaxPins];
-			CodexPinLayout::Size sizes[kMaxPins];
-			int count = 0;
-			for (int k = 0; k < PinCount(); ++k)
+			CodexPinLayout::ArrowSpot spot{};
+			const bool drawn = PinLayerSpotNow(imgui, winH, spot);
+			if (drawn)
 			{
-				const PinRect& rect = g_pins[k].rect;
-				if (!rect.valid)
-					continue;
-				at[count] = { rect.x, rect.y };
-				sizes[count] = { rect.w, rect.h };
-				++count;
-			}
-			if (count > 0)
-			{
-				const CodexPinLayout::ArrowSpot spot = CodexPinLayout::PinLayerArrowSpot(at, sizes, count, winH, screenW, screenH);
 				g_layerHints.pos_x = spot.at.x;
 				// Above the pin the window moves down, under it up.
 				g_layerHints.pos_y = spot.at.y + (spot.pivotY == 1.0f ? g_layerGapCloser : -g_layerGapCloser);
@@ -4413,7 +4492,7 @@ namespace CodexUI
 			// size stands in for it.
 			const float frameH = imgui->GetFrameHeight();
 			const bool placing = g_layerPlaceFrames < kLayerPlaceFrames;
-			if (placing && count > 0)
+			if (placing && drawn)
 				++g_layerPlaceFrames;
 			bool clicked = false;
 			if (placing)
@@ -4425,7 +4504,7 @@ namespace CodexUI
 			imgui->GetItemRectMax(&maxX, &maxY);
 			const bool hovered = imgui->IsItemHovered();
 			if (clicked)
-				CommitPinsTucked(!g_pinsTucked.load(std::memory_order_relaxed));
+				ToggleTuck();
 			const bool tucked = g_pinsTucked.load(std::memory_order_relaxed);
 			if (!placing)
 				DrawIconCentred(imgui, imgui->GetWindowDrawList(), tucked ? kIconUntuck : kIconTuck,
@@ -4435,7 +4514,15 @@ namespace CodexUI
 			imgui->GetCursorScreenPos(&afterX, &afterY);
 			g_layerGapCloser = windowPadY - (afterY - maxY);
 			if (hovered && !placing)
-				imgui->SetTooltip(tucked ? "Bring the pins back out." : "Tuck the pins into this button.");
+			{
+				const char* action = tucked ? "Bring the pins back out." : "Tuck the pins into this button.";
+				char tip[128];
+				if (g_tuckKeyShown.empty())
+					snprintf(tip, sizeof(tip), "%s", action);
+				else
+					snprintf(tip, sizeof(tip), "%s (%s)", action, g_tuckKeyShown.c_str());
+				imgui->SetTooltip(tip);
+			}
 
 			// The frame the pins show again is drawn too, so they take over from the
 			// cards without a gap.
@@ -4474,6 +4561,7 @@ namespace CodexUI
 				g_layerWidget = nullptr;
 			}
 			g_tuckT = 0.0f;
+			g_tuckEase = false;
 			g_layerPlaceFrames = 0;
 			g_layerShown = false;
 		}
@@ -4605,6 +4693,7 @@ namespace CodexUI
 		RegisterPinSlots(self);
 		RegisterPinLayerArrow(self);
 		LoadSavedPins();
+		g_tuckKeyShown = CodexConfig::Config::GetTuckKey();
 		self->hooks->UI->RegisterOnConfigChanged(self, &OnConfigChanged);
 
 		if (self->hooks->Input)
@@ -4616,6 +4705,13 @@ namespace CodexUI
 			const char* codexKey = CodexConfig::Config::GetCodexKey();
 			LOG_DEBUG("CodexUI: registering codex keybind '%s'", codexKey);
 			self->hooks->Input->RegisterKeybindByName(codexKey, EModKeyEvent::Pressed, &OnCodexKeyPressed);
+
+			if (!g_tuckKeyShown.empty())
+			{
+				g_tuckKeyBound = g_tuckKeyShown;
+				LOG_DEBUG("CodexUI: registering tuck keybind '%s'", g_tuckKeyBound.c_str());
+				self->hooks->Input->RegisterKeybindByName(g_tuckKeyBound.c_str(), EModKeyEvent::Pressed, &OnTuckKeyPressed);
+			}
 		}
 
 		LOG_INFO("CodexUI: search, detail and pin windows registered");
@@ -4675,6 +4771,11 @@ namespace CodexUI
 
 			const char* codexKey = CodexConfig::Config::GetCodexKey();
 			self->hooks->Input->UnregisterKeybindByName(codexKey, EModKeyEvent::Pressed, &OnCodexKeyPressed);
+
+			if (!g_tuckKeyBound.empty())
+				self->hooks->Input->UnregisterKeybindByName(g_tuckKeyBound.c_str(), EModKeyEvent::Pressed, &OnTuckKeyPressed);
+			g_tuckKeyBound.clear();
+			g_tuckKeyPresses.store(0);
 		}
 
 		if (g_searchWidget)
