@@ -40,10 +40,13 @@ what it produces.
   and whenever the pins' own buttons show: while the Codex or the mod loader menu is open, or
   while the mouse cursor is showing. While you are placing a building it stays hidden. Tucked pins stay tucked
   after the menu closes and on every other screen, and across a restart or RELOAD: they stay
-  out of the way in gameplay until you open a menu and click the arrow to expand them. A pin
+  out of the way in gameplay until you expand them with the arrow or the tuck key. A pin
   you add with the Pin button while the pins are tucked is tucked with them; a right-click pin
   brings the pins back out. The first pin after none, and unpinning
-  the last one, start the pins out again.
+  the last one, start the pins out again. `` Shift+` `` (the key above Tab) does the same as the arrow: it
+  tucks all pins to the side and brings them back, also during play with the Codex closed. It does
+  nothing with no pins or while you are typing. The arrow's tooltip shows the current key, and you
+  can change it with `TuckKey` in Codex's config.
 
 - **Icons come from the loader's image library** <sup>[✦](#msantoro12)</sup> -- item icons are
   drawn from the ModLoader's shared image library, which reads each one the first time it is
@@ -175,6 +178,7 @@ keep working, and choices match ignoring case. The dropdowns and the hidden entr
 | `General` | `Enabled` | `true` | Enable or disable Codex |
 | `Menu` | `SearchKey` | `N` | Key to open the recipe search box |
 | `Menu` | `CodexKey` | `Shift+N` | Key to open (or close) the full Codex window |
+| `Menu` | `TuckKey` | `Shift+Tilde` | Key that tucks all pins to the side or brings them back (`Tilde` is the key above Tab) |
 | `Menu` | `EscapeCloses` | `true` | Whether `Esc` closes the full Codex window. `Esc` always closes the search box |
 | `Menu` | `GamePinKey` | `RightMouseButton` | Key that pins the item in the game's open item tooltip (recipe station, delivery panel, machine menus) |
 | `Menu` | `GamePlannerKey` | `Ctrl+RightMouseButton` | Key that opens the planner for the item in the game's open item tooltip, the same page as the Planner button |

@@ -1,4 +1,5 @@
 - Pins: pinned recipe windows and the recipe you had open now survive loading a save again.
+- Pins: Shift+` (the key above Tab) tucks all pins away and brings them back.
 - Saved pins: no longer lost when the game spells a recipe name differently between sessions.
 - Saved pins with no matching recipe: now kept. Holding Ctrl and clicking a pin's X button removes them too, and a Close all pins button appears if they fill every slot.
 - Speed: less frame cost while Codex Search, the Buildings tab or pins are open.
