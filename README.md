@@ -130,7 +130,7 @@ what it produces.
   (`GamePlannerKey`) opens the production planner for that item, exactly as the Planner button
   does (it uses the `Planner` choice). The same rules as the pin apply: only items a recipe
   makes, and not on inventory slots. A plain right-click still pins and does not also open the
-  planner. Clear `GamePlannerKey` to turn the planner key off.
+  planner. Leave `GamePlannerKey` blank in Codex's settings file to turn the planner key off.
 - **Edit pins in the game's screens** -- pinned windows are clickable and draggable with the
   Codex or the Escape menu open, and while a game screen
   shows the mouse cursor: a machine's menu, the recipe station, the corporation terminal and

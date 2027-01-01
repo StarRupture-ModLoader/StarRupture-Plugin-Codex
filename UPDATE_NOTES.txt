@@ -1,4 +1,4 @@
-- Keys: a key you clear and then set again works at once, without a reload.
+- Keys: a key left blank in Codex's settings file now works as soon as you set it in the mod loader's config page, without a reload.
 - Pins: saved pins waiting for their recipe now move with the others when you change the pin edge.
 - Search: the highlight stays on your item when the list refreshes, so Enter opens the right one.
 - Pins: when a right-click can't pin an item, a short note by the cursor now says why.
