@@ -8,9 +8,7 @@
 // (right-click by default, set in the config) pins the recipe that makes the
 // item the tooltip shows, the same pin a right-click on that item gives in a
 // Codex window. Ctrl+right-click (GamePlannerKey) opens the item in the
-// production planner, the same page the Planner button opens. With the hidden
-// setting Menu.GameTooltipHints on, the tooltip also ends with a "Pin to Codex"
-// row and an "Open in Planner" row, in the game's own action-button style.
+// production planner, the same page the Planner button opens.
 namespace CodexTooltipPin
 {
 	void Init(IPluginSelf* self);

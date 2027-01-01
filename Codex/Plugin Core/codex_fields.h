@@ -69,26 +69,14 @@ namespace CodexFields
 	inline auto NeededResourcesParamsSize = SR_PARAMS_SIZE(AuItemRecipeData, GetNeededResources);
 	inline auto NeededResourcesReturn     = SR_PARAM(AuItemRecipeData, GetNeededResources, ReturnValue);
 
-	// The game's item tooltip, read when the game-menu pin key is pressed and
-	// when the pin hint is added to it. Found by name on first use (Blueprint
-	// members have no SDK offset to compile in); a miss leaves that one key and
-	// the hint doing nothing and the rest of the codex on.
+	// The game's item tooltip, read when the game-menu pin key is pressed. Found
+	// by name on first use (Blueprint members have no SDK offset to compile in);
+	// a miss leaves that one key doing nothing and the rest of the codex on.
 	inline PluginLazyField<SDK::UUserWidget*> TooltipInfoWidget{ "ItemInfoWidget" }; // WBP_ToolTipWidget_C: the header line
 	inline PluginLazyField<SDK::UTextBlock*>  TooltipItemName{ "ItemName" };         // WBP_HeaderLine_C: the item's name
 	inline PluginLazyField<SDK::UImage*>      TooltipIcon{ "Icon" };                 // Cr_UW_InventoryToolTip: the item's icon
 	inline PluginLazyField<SDK::FSlateBrush>  ImageBrush{ "Brush" };                 // UImage
 	inline PluginLazyField<SDK::UMenuAnchor*> SlotTooltipAnchor{ "TooltipAnchor" };  // CrUW_InventorySlot, CrUW_WeaponSlot: opens the item tooltip
-
-	// The hint row: the tooltip's text list and the game's action button.
-	inline PluginLazyField<SDK::USizeBox*>    TooltipCraftedIn{ "CraftedInSizeBox" };   // WBP_ToolTipWidget_C: the "Crafted in" line
-	inline PluginLazyField<SDK::UTextBlock*>  ButtonActionName{ "ActionName" };         // CrUW_ActionButton: the label
-	inline PluginLazyField<SDK::USizeBox*>    ButtonSizeBox{ "SizeBox" };               // WBP_ActionButton_C: the box around the row
-	inline PluginLazyField<SDK::USizeBox*>    ButtonKeyBox{ "InputActionWidgetBox" };   // CrUW_ActionButton: the box that sizes the key icon
-	inline PluginLazyField<SDK::USizeBox*>    ButtonIconBox{ "ActionIconSizeBox" };     // CrUW_ActionButton: the box that sizes its other icon
-	inline PluginLazyField<SDK::FSlateFontInfo> TextFont{ "Font" };                     // UTextBlock
-	inline PluginLazyField<SDK::UUserWidget*> TooltipPrompt{ "TooltipPrompt" };         // WBP_ToolTipWidget_C: the game's own action prompt
-	inline PluginLazyField<SDK::UUserWidget*> PromptExpandAction{ "ExpandAction" };     // WBP_TooltipPrompt_C: its "Expand" row
-	inline PluginLazyField<SDK::FDataTableRowHandle> TooltipExpandHandle{ "ExpandHandle" }; // WBP_ToolTipWidget_C: the input action the "Expand" row shows
 
 	// UCrBuildingData's unique name (the game's spelling), which the search
 	// results' building checkboxes hand to Go to item. Found by name too, so a
