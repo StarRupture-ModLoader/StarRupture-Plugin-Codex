@@ -4372,6 +4372,7 @@ namespace CodexUI
 					slot.nativeRecipe = found->nativeRecipe;
 			}
 			g_followedCatalogue = now;
+			PublishPinState(); // it may have run with no recipe list
 		}
 
 		void UpdatePinLayer(IModLoaderImGui* imgui)
@@ -5067,6 +5068,7 @@ namespace CodexUI
 
 		// Every widget and the panel are unregistered; nothing reads this state now.
 		ResetPinSlots();
+		PublishPinState();
 		ResetSelectionState();
 		g_self = nullptr;
 	}
