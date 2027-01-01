@@ -122,8 +122,8 @@ what it produces.
 - **Pin from the game's menus** -- in the recipe station, the company delivery panel or a
   machine's menu, hover an item until the game shows its tooltip, then right-click
   (`GamePinKey`) to pin the recipe that makes it. The new pin appears with the others. Only
-  the item in the open tooltip is pinned, so nothing happens without one. When all pin slots are
-  in use or the recipe is already pinned, the pins come out and the reason is only written to the log. It does nothing on
+  the item in the open tooltip is pinned, so nothing happens without one. If it can't be pinned
+  (no recipe makes it, it is already pinned, every slot is in use), a short note by the cursor says why. It does nothing on
   an inventory slot's tooltip (your own inventory, or the one shown beside a machine), where
   right-click is the game's own action.
 - **Open in Planner from the game's menus** -- on the same tooltips, **Ctrl + right-click**
