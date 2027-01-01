@@ -14,6 +14,8 @@
 namespace CodexTooltipPin
 {
 	void Init(IPluginSelf* self);
+	// Binds GamePinKey or GamePlannerKey again after its setting changed.
+	void RebindKey(const char* key, const char* combo);
 
 	// The loader's UI state bits Codex follows: the pause menu, and a game screen
 	// having the mouse cursor up (a machine menu, the recipe station, the inventory).

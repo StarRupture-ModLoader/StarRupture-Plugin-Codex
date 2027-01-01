@@ -9,6 +9,7 @@
 #include "Plugin Core/Helpers/plugin_helpers.h"
 #include "Plugin Core/Config/plugin_config.h"
 #include "Plugin Core/codex_fields.h"
+#include "UI/key_binding.h"
 #include "UI/pin_layout.h"
 #include "UI/pin_set.h"
 
@@ -2473,7 +2474,6 @@ namespace CodexUI
 
 		// The tuck key as it was registered, which unregisters it even after a
 		// rebind or a clear, and as the config has it now, for the tooltip.
-		std::string g_tuckKeyBound;
 		std::string g_tuckKeyShown;
 
 		// The arrow's window is empty until its spot is worked out, so the first
@@ -2485,22 +2485,9 @@ namespace CodexUI
 		// The arrow and the tuck, as of the last UpdatePinLayer.
 		CodexPinLayout::PinLayerState g_layerState;
 
-		// Registers the tuck key as the config has it, in place of the one bound
-		// before. The loader's own rebind misses a key set after an empty one.
-		void BindTuckKey()
-		{
-			if (!g_self || !g_self->hooks->Input)
-				return;
-
-			if (!g_tuckKeyBound.empty())
-				g_self->hooks->Input->UnregisterKeybindByName(g_tuckKeyBound.c_str(), EModKeyEvent::Pressed, &OnTuckKeyPressed);
-			g_tuckKeyBound = g_tuckKeyShown;
-			if (!g_tuckKeyBound.empty())
-			{
-				LOG_DEBUG("CodexUI: registering tuck keybind '%s'", g_tuckKeyBound.c_str());
-				g_self->hooks->Input->RegisterKeybindByName(g_tuckKeyBound.c_str(), EModKeyEvent::Pressed, &OnTuckKeyPressed);
-			}
-		}
+		KeyBinding g_searchKeyBinding{ &OnSearchKeyPressed };
+		KeyBinding g_codexKeyBinding{ &OnCodexKeyPressed };
+		KeyBinding g_tuckKeyBinding{ &OnTuckKeyPressed };
 
 		void SetPinLayerArrowShown(bool shown)
 		{
@@ -2816,7 +2803,26 @@ namespace CodexUI
 			if (strcmp(key, "TuckKey") == 0)
 			{
 				g_tuckKeyShown = newValue;
-				BindTuckKey();
+				g_tuckKeyBinding.Bind(newValue);
+				return;
+			}
+
+			// The other keys, for the same reason (see KeyBinding).
+			if (strcmp(key, "SearchKey") == 0)
+			{
+				g_searchKeyBinding.Bind(newValue);
+				return;
+			}
+
+			if (strcmp(key, "CodexKey") == 0)
+			{
+				g_codexKeyBinding.Bind(newValue);
+				return;
+			}
+
+			if (strcmp(key, "GamePinKey") == 0 || strcmp(key, "GamePlannerKey") == 0)
+			{
+				CodexTooltipPin::RebindKey(key, newValue);
 				return;
 			}
 
@@ -4726,18 +4732,9 @@ namespace CodexUI
 		g_tuckKeyShown = CodexConfig::Config::GetTuckKey();
 		self->hooks->UI->RegisterOnConfigChanged(self, &OnConfigChanged);
 
-		if (self->hooks->Input)
-		{
-			const char* searchKey = CodexConfig::Config::GetSearchKey();
-			LOG_DEBUG("CodexUI: registering search keybind '%s'", searchKey);
-			self->hooks->Input->RegisterKeybindByName(searchKey, EModKeyEvent::Pressed, &OnSearchKeyPressed);
-
-			const char* codexKey = CodexConfig::Config::GetCodexKey();
-			LOG_DEBUG("CodexUI: registering codex keybind '%s'", codexKey);
-			self->hooks->Input->RegisterKeybindByName(codexKey, EModKeyEvent::Pressed, &OnCodexKeyPressed);
-
-			BindTuckKey();
-		}
+		g_searchKeyBinding.Bind(CodexConfig::Config::GetSearchKey());
+		g_codexKeyBinding.Bind(CodexConfig::Config::GetCodexKey());
+		g_tuckKeyBinding.Bind(g_tuckKeyShown.c_str());
 
 		LOG_INFO("CodexUI: search, detail and pin windows registered");
 	}
@@ -4789,19 +4786,10 @@ namespace CodexUI
 			g_closerWidget = nullptr;
 		}
 
-		if (self->hooks->Input)
-		{
-			const char* searchKey = CodexConfig::Config::GetSearchKey();
-			self->hooks->Input->UnregisterKeybindByName(searchKey, EModKeyEvent::Pressed, &OnSearchKeyPressed);
-
-			const char* codexKey = CodexConfig::Config::GetCodexKey();
-			self->hooks->Input->UnregisterKeybindByName(codexKey, EModKeyEvent::Pressed, &OnCodexKeyPressed);
-
-			if (!g_tuckKeyBound.empty())
-				self->hooks->Input->UnregisterKeybindByName(g_tuckKeyBound.c_str(), EModKeyEvent::Pressed, &OnTuckKeyPressed);
-			g_tuckKeyBound.clear();
-			g_tuckKeyPresses.store(0);
-		}
+		g_searchKeyBinding.Unbind();
+		g_codexKeyBinding.Unbind();
+		g_tuckKeyBinding.Unbind();
+		g_tuckKeyPresses.store(0);
 
 		if (g_searchWidget)
 		{

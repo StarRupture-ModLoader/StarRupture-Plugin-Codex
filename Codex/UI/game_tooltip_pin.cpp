@@ -6,6 +6,7 @@
 #include "Plugin Core/Helpers/plugin_helpers.h"
 #include "Plugin Core/Config/plugin_config.h"
 #include "Plugin Core/codex_fields.h"
+#include "UI/key_binding.h"
 
 #include "ChimeraUI_classes.hpp"
 #include "CommonUI_structs.hpp"
@@ -16,6 +17,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cctype>
+#include <cstring>
 #include <mutex>
 #include <string>
 #include <vector>
@@ -735,6 +737,11 @@ namespace CodexTooltipPin
 			std::lock_guard<std::mutex> lock(g_plannerAskLock);
 			g_plannerAskItem = target.item;
 		}
+
+		KeyBinding g_pinKeyBinding{ &OnPinKeyPressed };
+		KeyBinding g_plannerKeyBinding{ &OnPlannerKeyPressed };
+		// Between Init and Shutdown, the only time a changed key is bound.
+		bool g_keysLive = false;
 	}
 
 	uint64_t UIState()
@@ -752,16 +759,20 @@ namespace CodexTooltipPin
 
 		g_hintsOn = CodexConfig::Config::GetGameTooltipHints();
 
-		const char* key = CodexConfig::Config::GetGamePinKey();
-		LOG_DEBUG("CodexTooltipPin: registering game-menu pin keybind '%s'", key);
-		self->hooks->Input->RegisterKeybindByName(key, EModKeyEvent::Pressed, &OnPinKeyPressed);
+		g_keysLive = true;
+		g_pinKeyBinding.Bind(CodexConfig::Config::GetGamePinKey());
+		g_plannerKeyBinding.Bind(CodexConfig::Config::GetGamePlannerKey());
+	}
 
-		const std::string plannerKey = CodexConfig::Config::GetGamePlannerKey();
-		if (!plannerKey.empty())
-		{
-			LOG_DEBUG("CodexTooltipPin: registering game-menu planner keybind '%s'", plannerKey.c_str());
-			self->hooks->Input->RegisterKeybindByName(plannerKey.c_str(), EModKeyEvent::Pressed, &OnPlannerKeyPressed);
-		}
+	void RebindKey(const char* key, const char* combo)
+	{
+		if (!g_keysLive)
+			return;
+
+		if (strcmp(key, "GamePinKey") == 0)
+			g_pinKeyBinding.Bind(combo);
+		else if (strcmp(key, "GamePlannerKey") == 0)
+			g_plannerKeyBinding.Bind(combo);
 	}
 
 	// On the game thread, from the engine tick.
@@ -831,10 +842,9 @@ namespace CodexTooltipPin
 		{
 			if (self->hooks->GameMenu)
 				self->hooks->GameMenu->UnregisterOnUIStateChanged(&OnUIStateChanged, nullptr);
-			self->hooks->Input->UnregisterKeybindByName(CodexConfig::Config::GetGamePinKey(), EModKeyEvent::Pressed, &OnPinKeyPressed);
-			const std::string plannerKey = CodexConfig::Config::GetGamePlannerKey();
-			if (!plannerKey.empty())
-				self->hooks->Input->UnregisterKeybindByName(plannerKey.c_str(), EModKeyEvent::Pressed, &OnPlannerKeyPressed);
+			g_keysLive = false;
+			g_pinKeyBinding.Unbind();
+			g_plannerKeyBinding.Unbind();
 		}
 	}
 }

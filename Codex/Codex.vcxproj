@@ -125,6 +125,7 @@
     <ClInclude Include="Planner\codex_planner.h" />
     <ClInclude Include="UI\codex_ui.h" />
     <ClInclude Include="UI\game_tooltip_pin.h" />
+    <ClInclude Include="UI\key_binding.h" />
   </ItemGroup>
   <ItemGroup>
     <None Include="Plugin Core\Codex.def" />
