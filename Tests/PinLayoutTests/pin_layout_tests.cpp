@@ -1591,9 +1591,9 @@ int main()
 		Spot spot{ 0.1f, 0.3f, true };
 		MirrorSpot(spot, true, 0.2f);
 		Check(spot.set && std::fabs(spot.x - 0.7f) < 0.001f && spot.y == 0.3f, "a mirrored spot keeps its distance from the edge", "");
-		Spot near{ 0.95f, 0.3f, true };
-		MirrorSpot(near, true, 0.2f);
-		Check(near.x == 0.0f, "a mirrored spot stays on screen", "");
+		Spot edgeSpot{ 0.95f, 0.3f, true };
+		MirrorSpot(edgeSpot, true, 0.2f);
+		Check(edgeSpot.x == 0.0f, "a mirrored spot stays on screen", "");
 		MirrorSpot(spot, false, 0.2f);
 		Check(!spot.set && spot.x == 0.0f && spot.y == 0.0f, "a switch to or from Top forgets the spot", "");
 		Spot unset{ 0.1f, 0.3f, false };

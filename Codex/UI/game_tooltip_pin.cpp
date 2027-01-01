@@ -641,7 +641,8 @@ namespace CodexTooltipPin
 					slotRead = true;
 				}
 
-				if (slot.empty() && !MatchProduct(TooltipTitle(properties, tooltip), TooltipImage(properties, tooltip)).empty())
+				CodexPinRefusal::Reason unused = CodexPinRefusal::Reason::None;
+				if (slot.empty() && !MatchProduct(TooltipTitle(properties, tooltip), TooltipImage(properties, tooltip), unused).empty())
 				{
 					const std::string why = AddRows(properties, tooltip, entry);
 					if (!why.empty())
