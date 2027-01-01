@@ -5,6 +5,7 @@
 #include "UI/pin_layout.h"
 #include "UI/pin_refusal.h"
 #include "UI/pin_set.h"
+#include "UI/tooltip_lines.h"
 
 #include <cmath>
 #include <cstdio>
@@ -1627,6 +1628,39 @@ int main()
 		Check(lines.size() == 2 && lines[0] == "one two" && lines[1] == "three", "a long note wraps between words", "");
 		Check(CodexPinRefusal::NoteAlpha(0.0) == 1.0f && std::fabs(CodexPinRefusal::NoteAlpha(1.75) - 0.5f) < 0.001f
 			&& CodexPinRefusal::NoteAlpha(2.0) == 0.0f, "the note fades out and ends after two seconds", "");
+	}
+
+	// Which lines the game's tooltip gets.
+	{
+		using CodexPinRefusal::Reason;
+		using namespace CodexTooltipLines;
+		const std::string pin = "RightMouseButton", planner = "Ctrl+RightMouseButton";
+		const auto both = Build({ true, Reason::None, true }, pin, planner);
+		Check(both.lines.size() == 2 && both.lines[0].text == "Pin to Codex" && both.lines[0].key == "Right Mouse"
+			&& both.lines[1].text == "Open in Planner" && both.lines[1].key == "Ctrl + Right Mouse",
+			"a pinnable item with a planner page gets both lines", "");
+		for (const Reason reason : { Reason::NoRecipe, Reason::AlreadyPinned, Reason::SlotsFull, Reason::NotLoaded,
+			Reason::InventorySlot, Reason::Failed })
+		{
+			const auto one = Build({ true, reason, true }, pin, planner);
+			Check(one.lines.size() == 1 && one.lines[0].text == "Open in Planner", "a refused pin has no pin line",
+				CodexPinRefusal::LogReason(reason));
+		}
+		Check(Build({ false, Reason::None, true }, pin, planner).lines.empty(), "no item, no lines", "");
+		Check(Build({ true, Reason::None, false }, pin, planner).lines.size() == 1, "no planner page, no planner line", "");
+		Check(Build({ true, Reason::None, true }, "", planner).lines.size() == 1
+			&& Build({ true, Reason::None, true }, pin, "").lines.size() == 1
+			&& Build({ true, Reason::None, true }, "", "").signature.empty(), "an empty key has no line", "");
+		Check(Build({ true, Reason::None, true }, pin, "rightmousebutton").lines.size() == 1,
+			"one binding for both keeps the planner line only", "");
+		Check(Build({ true, Reason::None, true }, "F7", planner).signature != both.signature,
+			"a changed key refills the lines", "");
+		Check(Build({ true, Reason::AlreadyPinned, true }, pin, planner).signature != both.signature,
+			"pinning the item refills the lines", "");
+		Check(Build({ true, Reason::None, true }, pin, planner).signature == both.signature,
+			"the same answers keep the lines", "");
+		Check(KeyName("LeftMouseButton") == "Left Mouse" && KeyName("Shift+F7") == "Shift + F7",
+			"keys are written as a player reads them", "");
 	}
 
 	printf("\n%d checks, %d failed\n", g_checks, g_failed);

@@ -2,6 +2,7 @@
 
 #include "plugin_interface.h"
 #include "UI/pin_layout.h"
+#include "UI/tooltip_lines.h"
 
 #include <string>
 #include <vector>
@@ -49,5 +50,9 @@ namespace CodexTooltipPin
 	// The item name in the header of a tooltip ShownTooltips gave this tick, or
 	// empty when it cannot be read. Game thread only.
 	std::string TooltipItem(SDK::UUserWidget* tooltip);
+	// The lines the open item tooltip gets: what a pin click and the planner
+	// click would do on it right now. Empty with no tooltip or no such action.
+	// Walks the widgets. Game thread only.
+	CodexTooltipLines::Lines ShownLines();
 	void Shutdown(IPluginSelf* self);
 }

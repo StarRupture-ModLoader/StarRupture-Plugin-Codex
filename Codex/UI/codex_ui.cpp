@@ -76,6 +76,17 @@ namespace CodexUI
 		WidgetHandle      g_noteWidget = nullptr;
 		PluginWidgetDesc  g_noteDesc{};
 		std::mutex        g_noteMutex;
+
+		// What the pins hold, copied for the game thread (PinClickRefusal). The
+		// render thread publishes it on every change of the pin set. The lock is
+		// held only to copy it: never with another lock or across a call out.
+		struct PinState
+		{
+			std::vector<std::string> products; // what the pinned recipes make
+			bool freeSlot = false;
+		};
+		std::mutex        g_pinStateMutex;
+		PinState          g_pinState;
 		std::string       g_noteAsked;
 		std::string       g_noteText;
 		double            g_noteStart = 0.0;
@@ -205,6 +216,9 @@ namespace CodexUI
 			Full           // every pin slot is in use
 		};
 		PinVerdict JudgePin(const std::string& uniqueItemName, void*& recipe);
+		PinVerdict PinRule(bool alreadyPinned, bool freeSlot, const std::string& uniqueItemName, void*& recipe);
+		CodexPinRefusal::Reason RefusalOf(PinVerdict verdict);
+		void PublishPinState();
 		void RightClickPin(IModLoaderImGui* imgui, const std::string& uniqueItemName, void* recipe,
 			bool fromGame = false, const std::string& shownName = std::string());
 		void RenderPinNote(IModLoaderImGui* imgui);
@@ -2927,25 +2941,56 @@ namespace CodexUI
 			return false;
 		}
 
-		// Judges a right-click pin of an item. `recipe` is the recipe to pin when the
-		// caller has one; otherwise it is set to the one that makes the item.
-		PinVerdict JudgePin(const std::string& uniqueItemName, void*& recipe)
+		// The rule of a pin click. `recipe` is set to the one that makes the item
+		// when the caller has none. Any thread.
+		PinVerdict PinRule(bool alreadyPinned, bool freeSlot, const std::string& uniqueItemName, void*& recipe)
 		{
-			if (recipe)
+			if (alreadyPinned)
+				return PinVerdict::AlreadyPinned;
+			if (!recipe)
 			{
-				if (IsPinned(recipe))
-					return PinVerdict::AlreadyPinned;
-			}
-			else
-			{
-				if (IsProductPinned(uniqueItemName))
-					return PinVerdict::AlreadyPinned;
 				CodexRecipes::RecipeInfo producer;
 				if (!CodexRecipes::FindProducerOfItem(uniqueItemName, producer))
 					return PinVerdict::NoRecipe;
 				recipe = producer.nativeRecipe;
 			}
-			return HasFreePinSlot() ? PinVerdict::Pin : PinVerdict::Full;
+			return freeSlot ? PinVerdict::Pin : PinVerdict::Full;
+		}
+
+		// Judges a right-click pin of an item. `recipe` is the recipe to pin when the
+		// caller has one; otherwise it is set to the one that makes the item.
+		PinVerdict JudgePin(const std::string& uniqueItemName, void*& recipe)
+		{
+			const bool pinned = recipe ? IsPinned(recipe) : IsProductPinned(uniqueItemName);
+			return PinRule(pinned, HasFreePinSlot(), uniqueItemName, recipe);
+		}
+
+		CodexPinRefusal::Reason RefusalOf(PinVerdict verdict)
+		{
+			using CodexPinRefusal::Reason;
+			return verdict == PinVerdict::NoRecipe ? Reason::NoRecipe
+				: verdict == PinVerdict::AlreadyPinned ? Reason::AlreadyPinned
+				: verdict == PinVerdict::Full ? Reason::SlotsFull
+				: Reason::None;
+		}
+
+		// Render thread. Pins are named by their saved key, which a rescan keeps.
+		void PublishPinState()
+		{
+			PinState state;
+			if (const auto catalogue = CodexRecipes::GetCatalogue())
+			{
+				for (const PinSlot& slot : g_pins)
+				{
+					const CodexRecipes::RecipeInfo* info = slot.nativeRecipe ? catalogue->Key(slot.recipeKey) : nullptr;
+					if (info)
+						state.products.push_back(info->output.uniqueItemName);
+				}
+			}
+			state.freeSlot = HasFreePinSlot();
+
+			std::lock_guard<std::mutex> lock(g_pinStateMutex);
+			g_pinState = std::move(state);
 		}
 
 		// The item's shown name as the recipe list has it, or empty.
@@ -2994,10 +3039,7 @@ namespace CodexUI
 			using CodexPinRefusal::Reason;
 
 			const PinVerdict ask = JudgePin(uniqueItemName, recipe);
-			Reason refused = ask == PinVerdict::NoRecipe ? Reason::NoRecipe
-				: ask == PinVerdict::AlreadyPinned ? Reason::AlreadyPinned
-				: ask == PinVerdict::Full ? Reason::SlotsFull
-				: Reason::None;
+			Reason refused = RefusalOf(ask);
 
 			if (ask != PinVerdict::NoRecipe && AnyPinned())
 				UntuckNow();
@@ -3135,6 +3177,7 @@ namespace CodexUI
 			for (size_t i = 0; i < keys.size(); ++i)
 				g_held.push_back({ keys[i], i < g_savedCollapsed.size() && g_savedCollapsed[i] == '1' });
 			TakeSavedSpots(g_pinSettings.freeAnchors, g_pinSettings.freeAnchors);
+			PublishPinState();
 		}
 
 		CodexPinLayout::Params PinLayoutParams(IModLoaderImGui* imgui)
@@ -3758,7 +3801,10 @@ namespace CodexUI
 
 			const int index = PinCount();
 			if (index + static_cast<int>(g_held.size()) >= kMaxPins || !g_pins[index].widget)
+			{
+				PublishPinState(); // a held pin may just have been dropped
 				return;
+			}
 
 			// The first pin starts out; one added to tucked pins is tucked with them.
 			if (index == 0 && !restoring)
@@ -3800,6 +3846,7 @@ namespace CodexUI
 
 			if (!restoring)
 				CommitPinnedRecipes();
+			PublishPinState();
 		}
 
 		// Puts back the held pins the recipe list has, in saved order, after any
@@ -3848,6 +3895,7 @@ namespace CodexUI
 				CommitPinnedRecipes();
 				CommitPinFreeAnchors();
 			}
+			PublishPinState();
 		}
 
 		// Unpins a slot and closes the gap: each later pin moves up a slot, so
@@ -3927,6 +3975,7 @@ namespace CodexUI
 				SetPinLayerArrowShown(false);
 			if (persist)
 				CommitPinnedRecipes();
+			PublishPinState();
 		}
 
 		// Follows a drag of a pin's window and, once, when a drag that moved it
@@ -4275,6 +4324,7 @@ namespace CodexUI
 			if (free)
 				CommitPinFreeAnchors();
 			CommitPinnedRecipes();
+			PublishPinState();
 		}
 
 		// Pinned cards show their controls (the unpin X, the "_" collapse button, Open
@@ -4941,6 +4991,21 @@ namespace CodexUI
 			g_gamePinName = name;
 		}
 		g_self->hooks->UI->SetWidgetVisible(g_closerWidget, true);
+	}
+
+	CodexPinRefusal::Reason PinClickRefusal(const std::string& uniqueItemName)
+	{
+		if (!g_closerWidget)
+			return CodexPinRefusal::Reason::Failed;
+
+		PinState state;
+		{
+			std::lock_guard<std::mutex> lock(g_pinStateMutex);
+			state = g_pinState;
+		}
+		const bool pinned = std::find(state.products.begin(), state.products.end(), uniqueItemName) != state.products.end();
+		void* recipe = nullptr;
+		return RefusalOf(PinRule(pinned, state.freeSlot, uniqueItemName, recipe));
 	}
 
 	void RefusePin(CodexPinRefusal::Reason reason, const std::string& name)

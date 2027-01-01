@@ -124,6 +124,7 @@
     <ClInclude Include="Planner\codex_planner.h" />
     <ClInclude Include="UI\codex_ui.h" />
     <ClInclude Include="UI\game_tooltip_pin.h" />
+    <ClInclude Include="UI\tooltip_lines.h" />
     <ClInclude Include="UI\tooltip_watch.h" />
     <ClInclude Include="UI\tooltip_probe.h" />
     <ClInclude Include="UI\pin_refusal.h" />

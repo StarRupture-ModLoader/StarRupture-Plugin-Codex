@@ -86,6 +86,9 @@
     <ClInclude Include="UI\game_tooltip_pin.h">
       <Filter>UI</Filter>
     </ClInclude>
+    <ClInclude Include="UI\tooltip_lines.h">
+      <Filter>UI</Filter>
+    </ClInclude>
     <ClInclude Include="UI\tooltip_watch.h">
       <Filter>UI</Filter>
     </ClInclude>

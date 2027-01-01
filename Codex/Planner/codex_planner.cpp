@@ -272,45 +272,72 @@ namespace CodexPlanner
 			{ "starrupture-planner.com", "https://www.starrupture-planner.com/planner/",  nullptr,  nullptr,                            nullptr, nullptr },
 		};
 
-		std::string BuildUrl(const PlannerItem* item, const std::string& uniqueItemName, const std::string& displayName)
+		// The URL Launch opens, and what it has to say about it.
+		struct PlannerLink
 		{
+			std::string url;
+			bool forItem = false;                // the URL names the item
+			const char* missingIdSite = nullptr; // a site that takes items but has no id for this one
+			bool unknownPlanner = false;         // the setting names no planner; the first site is used
+			const char* siteName = "";
+		};
+
+		PlannerLink BuildUrl(const PlannerItem* item, const std::string& uniqueItemName, const std::string& displayName)
+		{
+			PlannerLink link;
 			const char* planner = CodexConfig::Config::GetPlanner();
 			if (_stricmp(planner, kCustomPlannerName) == 0)
 			{
 				std::string url = CodexConfig::Config::GetPlannerUrlTemplate();
+				link.forItem = url.find("{name}") != std::string::npos || url.find("{game}") != std::string::npos
+					|| (item && *item->id && url.find("{item}") != std::string::npos);
 				ReplacePlaceholder(url, "{item}", UrlEncode(item ? item->id : ""));
 				ReplacePlaceholder(url, "{name}", UrlEncode(displayName));
 				ReplacePlaceholder(url, "{game}", UrlEncode(uniqueItemName));
-				return url;
+				link.url = std::move(url);
+				return link;
 			}
 
 			const PlannerSite* site = &kPlannerSites[0];
 			for (const PlannerSite& candidate : kPlannerSites)
 				if (_stricmp(planner, candidate.name) == 0)
 					site = &candidate;
-			if (_stricmp(planner, site->name) != 0)
-				LOG_WARN("CodexPlanner: unknown Planner '%s'; using the %s.", planner, site->name);
+			link.unknownPlanner = _stricmp(planner, site->name) != 0;
+			link.siteName = site->name;
 
-			std::string url = site->url;
+			link.url = site->url;
 			if (!site->itemId)
-				return url;
+				return link;
 
 			const char* itemId = item ? item->*site->itemId : "";
 			const char* pageItemId = (item && site->pageId) ? item->*site->pageId : "";
+			link.forItem = *itemId || *pageItemId;
 			if (*itemId)
-				url += site->itemParam + UrlEncode(itemId);
+				link.url += site->itemParam + UrlEncode(itemId);
 			else if (*pageItemId)
-				url = site->pageUrl + UrlEncode(pageItemId);
+				link.url = site->pageUrl + UrlEncode(pageItemId);
 			else
-				LOG_INFO("CodexPlanner: no %s id for item '%s' (%s); opening the planner without an item.",
-					site->name, uniqueItemName.c_str(), displayName.c_str());
-			return url;
+				link.missingIdSite = site->name;
+			return link;
 		}
+	}
+
+	bool CanOpen(const std::string& uniqueItemName, const std::string& displayName)
+	{
+		const PlannerLink link = BuildUrl(FindPlannerItem(uniqueItemName, displayName), uniqueItemName, displayName);
+		return link.forItem && IsSafeUrl(link.url);
 	}
 
 	void Launch(const std::string& uniqueItemName, const std::string& displayName)
 	{
-		const std::string url = BuildUrl(FindPlannerItem(uniqueItemName, displayName), uniqueItemName, displayName);
+		const PlannerLink link = BuildUrl(FindPlannerItem(uniqueItemName, displayName), uniqueItemName, displayName);
+		if (link.unknownPlanner)
+			LOG_WARN("CodexPlanner: unknown Planner '%s'; using the %s.", CodexConfig::Config::GetPlanner(), link.siteName);
+		if (link.missingIdSite)
+			LOG_INFO("CodexPlanner: no %s id for item '%s' (%s); opening the planner without an item.",
+				link.missingIdSite, uniqueItemName.c_str(), displayName.c_str());
+
+		const std::string& url = link.url;
 		if (!IsSafeUrl(url))
 		{
 			LOG_WARN("CodexPlanner: not opening '%s'; the planner URL must be http:// or https:// with printable ASCII and no spaces, quotes or braces. Check Planner/CustomUrlTemplate.",

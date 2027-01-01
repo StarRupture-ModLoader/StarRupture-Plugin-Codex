@@ -339,6 +339,16 @@ namespace CodexTooltipPin
 			g_plannerAskItem = target.item;
 		}
 
+		// The recipe the planner click takes an item's display name from; null
+		// when none makes it, and then the click opens nothing.
+		const CodexRecipes::RecipeInfo* Producing(const CodexRecipes::Catalogue& catalogue, const std::string& item)
+		{
+			for (const CodexRecipes::RecipeInfo& recipe : catalogue.recipes)
+				if (recipe.output.uniqueItemName == item)
+					return &recipe;
+			return nullptr;
+		}
+
 		KeyBinding g_pinKeyBinding{ &OnPinKeyPressed };
 		KeyBinding g_plannerKeyBinding{ &OnPlannerKeyPressed };
 		// Between Init and Shutdown, the only time a changed key is bound.
@@ -360,6 +370,29 @@ namespace CodexTooltipPin
 		IPluginHooks* hooks = GetHooks();
 		IPluginObjectProperties* properties = hooks ? hooks->ObjectProperties : nullptr;
 		return properties ? TooltipTitle(properties, tooltip) : std::string();
+	}
+
+	CodexTooltipLines::Lines ShownLines()
+	{
+		if (!CodexFields::RecipeCodex.On())
+			return {};
+
+		CodexTooltipLines::Answers answers;
+		const Target target = ReadTarget();
+		if (!target.item.empty())
+		{
+			answers.hasItem = true;
+			answers.pinRefused = CodexUI::PinClickRefusal(target.item);
+			if (const auto catalogue = CodexRecipes::GetCatalogue())
+			{
+				const CodexRecipes::RecipeInfo* recipe = Producing(*catalogue, target.item);
+				answers.plannerPage = recipe && CodexPlanner::CanOpen(target.item, recipe->output.displayName);
+			}
+		}
+		// One buffer per getter, so each key is copied before the next is read.
+		const std::string pinKey = CodexConfig::Config::GetGamePinKey();
+		const std::string plannerKey = CodexConfig::Config::GetGamePlannerKey();
+		return CodexTooltipLines::Build(answers, pinKey, plannerKey);
 	}
 
 	void Init(IPluginSelf* self)
@@ -404,14 +437,8 @@ namespace CodexTooltipPin
 			// The recipe's own display name, as the Planner button passes it.
 			if (const auto catalogue = CodexRecipes::GetCatalogue())
 			{
-				for (const CodexRecipes::RecipeInfo& recipe : catalogue->recipes)
-				{
-					if (recipe.output.uniqueItemName == askedItem)
-					{
-						CodexPlanner::Launch(askedItem, recipe.output.displayName);
-						break;
-					}
-				}
+				if (const CodexRecipes::RecipeInfo* recipe = Producing(*catalogue, askedItem))
+					CodexPlanner::Launch(askedItem, recipe->output.displayName);
 			}
 		}
 	}

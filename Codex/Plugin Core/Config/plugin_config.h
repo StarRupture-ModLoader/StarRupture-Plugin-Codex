@@ -360,7 +360,7 @@ namespace CodexConfig
 		// "starruptureplanner.com", "starrupturecalc.com", "starrupture-planner.com" or "Custom".
 		static const char* GetPlanner()
 		{
-			static char buffer[64];
+			static thread_local char buffer[64]; // read by the game and render threads
 			if (s_self && s_self->config->ReadString(s_self, "Planner", "Planner", buffer, sizeof(buffer) - 1, "StarRupture Planner"))
 				return buffer;
 			return "StarRupture Planner";
@@ -370,7 +370,7 @@ namespace CodexConfig
 		// {name} for the display name and {game} for the game's UniqueItemName.
 		static const char* GetPlannerUrlTemplate()
 		{
-			static char buffer[512];
+			static thread_local char buffer[512]; // read by the game and render threads
 			if (s_self && s_self->config->ReadString(s_self, "Planner", "CustomUrlTemplate", buffer, sizeof(buffer) - 1, ""))
 				return buffer;
 			return "";

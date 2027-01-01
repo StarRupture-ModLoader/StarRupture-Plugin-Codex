@@ -25,4 +25,8 @@ namespace CodexPlanner
 	// the planner is still opened, without an item, and the id is logged.
 	// Only http:// and https:// URLs are ever handed to the shell.
 	void Launch(const std::string& uniqueItemName, const std::string& displayName);
+
+	// True when Launch would open a page for this item, not the planner without
+	// one. Reads the config, opens and logs nothing.
+	bool CanOpen(const std::string& uniqueItemName, const std::string& displayName);
 }
