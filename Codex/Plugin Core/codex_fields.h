@@ -10,6 +10,8 @@
 #include "AuItems_structs.hpp"
 #include "AuActorPlacement_classes.hpp"
 #include "UMG_classes.hpp"
+#include "AssetRegistry_classes.hpp"
+#include "AssetRegistry_parameters.hpp"
 #include "plugin_map.h"
 
 #include <string>
@@ -69,6 +71,14 @@ namespace CodexFields
 	inline auto NeededResourcesParamsSize = SR_PARAMS_SIZE(AuItemRecipeData, GetNeededResources);
 	inline auto NeededResourcesReturn     = SR_PARAM(AuItemRecipeData, GetNeededResources, ReturnValue);
 
+	// What the building asset scan compiles in: the two asset registry calls'
+	// parameter blocks, compared with ours before each call (a parameter size
+	// row only reports the game's size), and FAssetData, which the scan steps
+	// through.
+	inline auto GetRegistryParamsSize   = SR_PARAMS_SIZE(AssetRegistryHelpers, GetAssetRegistry);
+	inline auto AssetsByClassParamsSize = SR_PARAMS_SIZE(AssetRegistry, GetAssetsByClass);
+	inline auto AssetDataSize           = SR_SIZE_CHECK(FAssetData);
+
 	// The game's item tooltip, read when the game-menu pin key is pressed. Found
 	// by name on first use (Blueprint members have no SDK offset to compile in);
 	// a miss leaves that one key doing nothing and the rest of the codex on.
@@ -90,7 +100,7 @@ namespace CodexFields
 	using PluginMap::KeysOf;
 	using PluginMap::ValueOr;
 
-	// The whole codex reads these members, so the plugin has one feature. Off,
+	// The whole codex reads these members, so they are one feature. Off,
 	// the plugin loads but builds no recipe database and opens no window; the
 	// menu and planner config entries are greyed out.
 	inline PluginMap::Feature RecipeCodex{ "codex", "Recipe codex",
@@ -101,10 +111,14 @@ namespace CodexFields
 			OutputItemParamsSize, OutputItemReturn, NeededResourcesParamsSize, NeededResourcesReturn),
 		{ "Menu.*", "Planner.*" } };
 
+	// Off, the codex lists only the buildings the crafting recipe owner knows.
+	inline PluginMap::Feature BuildingScan{ "building-scan", "Building asset scan",
+		KeysOf(GetRegistryParamsSize, AssetsByClassParamsSize, AssetDataSize), {} };
+
 	// Call before Resolve, so a miss lands on the feature and not on the plugin.
 	inline void DeclareFeatures(IPluginSelf* self, IPluginHookScanner* scanner)
 	{
-		PluginMap::DeclareFeatures(scanner, self, RecipeCodex);
+		PluginMap::DeclareFeatures(scanner, self, RecipeCodex, BuildingScan);
 	}
 
 	// Asks the loader for every row above. False when any did not resolve; the
@@ -116,7 +130,8 @@ namespace CodexFields
 			LinkedCollections, Recipes, RecipeBuildTime, RecipeDisplayText, CraftingParameters, CrafterToRecipeMap,
 			ItemCount, ItemData, LinkedList, EntityConfigPtr, EntityConfigRef, RecipeCollection,
 			SimpleItemSize, NestedCollectionsSize,
-			OutputItemParamsSize, OutputItemReturn, NeededResourcesParamsSize, NeededResourcesReturn);
+			OutputItemParamsSize, OutputItemReturn, NeededResourcesParamsSize, NeededResourcesReturn,
+			GetRegistryParamsSize, AssetsByClassParamsSize, AssetDataSize);
 	}
 
 	// A stack's item type and its count, or null / zero when unresolved. `item`

@@ -312,6 +312,19 @@ namespace CodexRecipes
 			return (obj && obj->IsA(cls)) ? obj : nullptr;
 		}
 
+		// False, and logged the first time, when the game's parameter block is not
+		// the size of the struct compiled in here.
+		bool SameParamsSize(const PluginFieldSpec& game, size_t ours, const char* function, bool& logged)
+		{
+			if (game.resolvedSize == ours)
+				return true;
+			if (!logged)
+				LOG_WARN("CodexRecipes: %s takes %u bytes of parameters in this game, not %u; it is not called.",
+					function, static_cast<unsigned>(game.resolvedSize), static_cast<unsigned>(ours));
+			logged = true;
+			return false;
+		}
+
 		SDK::UObject* CallGetAssetRegistry()
 		{
 			SDK::UAssetRegistryHelpers* cdo = SDK::UAssetRegistryHelpers::GetDefaultObj();
@@ -322,6 +335,11 @@ namespace CodexRecipes
 			if (!func)
 				func = SDK::UAssetRegistryHelpers::StaticClass()->GetFunction("AssetRegistryHelpers", "GetAssetRegistry");
 			if (!func)
+				return nullptr;
+
+			static bool logged = false;
+			if (!SameParamsSize(CodexFields::GetRegistryParamsSize,
+					SDK_PARMS_SIZE(SDK::Params::AssetRegistryHelpers_GetAssetRegistry, ReturnValue), "GetAssetRegistry", logged))
 				return nullptr;
 
 			SDK::Params::AssetRegistryHelpers_GetAssetRegistry parms{};
@@ -338,6 +356,8 @@ namespace CodexRecipes
 		std::vector<SDK::UCrBuildingData*> ScanAllBuildingData()
 		{
 			std::vector<SDK::UCrBuildingData*> result;
+			if (!CodexFields::BuildingScan.On())
+				return result;
 
 			SDK::UObject* registryObject = CallGetAssetRegistry();
 			if (!registryObject)
@@ -354,6 +374,11 @@ namespace CodexRecipes
 				LOG_WARN("CodexRecipes: could not resolve IAssetRegistry::GetAssetsByClass.");
 				return result;
 			}
+
+			static bool logged = false;
+			if (!SameParamsSize(CodexFields::AssetsByClassParamsSize,
+					SDK_PARMS_SIZE(SDK::Params::AssetRegistry_GetAssetsByClass, ReturnValue), "GetAssetsByClass", logged))
+				return result;
 
 			SDK::Params::AssetRegistry_GetAssetsByClass parms{};
 			parms.ClassPathName = SDK::UKismetSystemLibrary::MakeTopLevelAssetPath(
