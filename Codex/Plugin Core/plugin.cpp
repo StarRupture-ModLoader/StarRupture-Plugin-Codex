@@ -41,6 +41,8 @@ static void StartCodex(IPluginSelf* self)
 // Takes the recipe codex down, including the rows it added to the game's tooltips.
 static void StopCodex()
 {
+	// First: a changed key setting would otherwise bind a key during shutdown.
+	CodexUI::StopConfigUpdates(g_self);
 	CodexTooltipPin::Shutdown(g_self);
 	CodexUI::Shutdown(g_self);
 	CodexRecipes::Shutdown();

@@ -226,6 +226,7 @@ namespace CodexUI
 		bool AnyPinned();
 		void UntuckNow();
 		int  PinCount();
+		void SwitchSpotsWithoutPins();
 		void ApplyTuckKey(int presses);
 
 		// Rows are keyed by native recipe pointer rather than display name:
@@ -2893,6 +2894,10 @@ namespace CodexUI
 				return;
 
 			ApplyPinSettings(next);
+			// With only held pins there is no window to measure, so a changed edge
+			// moves and saves their spots now: a quit would otherwise lose it.
+			if (g_pinSwitchPending && PinCount() == 0 && !g_held.empty())
+				SwitchSpotsWithoutPins();
 		}
 
 		bool CodexUIActive(IModLoaderImGui* imgui)
@@ -3440,7 +3445,8 @@ namespace CodexUI
 
 		// The PinLayout was changed while no pin was up (nothing to measure): the
 		// saved spots are mirrored with the last known lead width, or forgotten
-		// when the new edge has no equivalent. Done when the next pin is pinned.
+		// when the new edge has no equivalent. Done at once when pins are held,
+		// else when the next pin is pinned.
 		void SwitchSpotsWithoutPins()
 		{
 			g_pinSwitchPending = false;
@@ -4944,6 +4950,12 @@ namespace CodexUI
 			ShowPinNote(CodexPinRefusal::NoteText(reason, name));
 	}
 
+	void StopConfigUpdates(IPluginSelf* self)
+	{
+		if (self->hooks->UI)
+			self->hooks->UI->UnregisterOnConfigChanged(self, &OnConfigChanged);
+	}
+
 	void Shutdown(IPluginSelf* self)
 	{
 		if (!self->hooks->UI)
@@ -4978,7 +4990,6 @@ namespace CodexUI
 			g_searchWidget = nullptr;
 		}
 
-		self->hooks->UI->UnregisterOnConfigChanged(self, &OnConfigChanged);
 		UnregisterPinSlots(self);
 		UnregisterPinLayerArrow(self);
 

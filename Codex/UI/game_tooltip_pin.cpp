@@ -708,6 +708,15 @@ namespace CodexTooltipPin
 			const Target target = ReadTarget();
 			if (target.refused != CodexPinRefusal::Reason::None)
 			{
+				// A closed tooltip can stay listed as visible, so a note needs the
+				// cursor up. Without the GameMenu hook that is not known.
+				IPluginHooks* hooks = GetHooks();
+				if (hooks && hooks->GameMenu && !(g_uiState.load(std::memory_order_relaxed) & kCursorUpBit))
+				{
+					LOG_DEBUG("CodexTooltipPin: no pin note for '%s', the cursor is not up.",
+						CodexPinRefusal::ItemName(target.title).c_str());
+					return;
+				}
 				CodexUI::RefusePin(target.refused, target.title);
 				return;
 			}

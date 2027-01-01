@@ -23,5 +23,7 @@ namespace CodexUI
 	// log-only one, shows a short note by the cursor. Any thread.
 	void RefusePin(CodexPinRefusal::Reason reason, const std::string& name);
 
+	// Before any key is unbound at shutdown: stops config changes being applied.
+	void StopConfigUpdates(IPluginSelf* self);
 	void Shutdown(IPluginSelf* self);
 }
