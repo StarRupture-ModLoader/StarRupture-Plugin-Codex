@@ -1,2 +1,4 @@
-- Pins: Shift+` (the key above Tab) tucks all pins away and brings them back.
+- Keys: a key you clear and then set again works at once, without a reload.
+- Pins: saved pins waiting for their recipe now move with the others when you change the pin edge.
+- Search: the highlight stays on your item when the list refreshes, so Enter opens the right one.
 - Needs Mod Loader 1.24.0 or newer.
