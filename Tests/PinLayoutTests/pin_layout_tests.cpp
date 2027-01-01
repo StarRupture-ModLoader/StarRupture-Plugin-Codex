@@ -1600,6 +1600,16 @@ int main()
 		Check(unset.x == 0.1f, "an unset spot is left alone", "");
 	}
 
+	// The search highlight stays on its item when the list is replaced.
+	{
+		const std::vector<std::string> ids{ "0:Wire", "0:Plate", "1:Smelter" };
+		Check(CodexSearchRows::FindRow(ids, 1, "0:Plate") == 1, "a row that has not moved keeps the highlight", "");
+		Check(CodexSearchRows::FindRow(ids, 0, "0:plate") == 1, "the highlight follows its item, whatever the case", "");
+		Check(CodexSearchRows::FindRow(ids, 7, "1:Smelter") == 2, "a shorter list still finds the item", "");
+		Check(CodexSearchRows::FindRow(ids, 1, "0:Rod") == -1 && CodexSearchRows::FindRow({}, 0, "0:Wire") == -1,
+			"an item that is gone has no row", "");
+	}
+
 	printf("\n%d checks, %d failed\n", g_checks, g_failed);
 	return g_failed == 0 ? 0 : 1;
 }

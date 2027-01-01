@@ -667,6 +667,21 @@ namespace CodexSearchRows
 		return out;
 	}
 
+	// Where the row named `id` is in a list that may have been replaced: `at`
+	// while it is still there, else the first row of that name, else -1.
+	inline int FindRow(const std::vector<std::string>& ids, int at, const std::string& id)
+	{
+		const int count = static_cast<int>(ids.size());
+		if (at >= 0 && at < count && SameName(ids[at], id))
+			return at;
+		for (int index = 0; index < count; ++index)
+		{
+			if (SameName(ids[index], id))
+				return index;
+		}
+		return -1;
+	}
+
 	// How well a name fits a search, best first; kNoMatch leaves the row out.
 	enum Tier : uint8_t
 	{

@@ -102,6 +102,9 @@ namespace CodexUI
 		// then buildings. Reset to the top result by every new search; moved
 		// by the Up/Down keys and by the mouse.
 		int g_searchHighlight = -1; // -1: the first row that opens something
+		// What is on that row, so the highlight follows it when Go to item's
+		// list replaces Codex's own.
+		std::string g_searchHighlightId;
 
 		// Last mouse position the search box saw, so a resting cursor doesn't
 		// fight the keyboard for the highlight.
@@ -1703,8 +1706,31 @@ namespace CodexUI
 				}
 				return -1;
 			};
-			// Until the player picks a row (-1), or when the picked one is gone,
-			// the highlight is on the first row that opens something.
+			// Each row's kind and item, or name where it has no key of its own.
+			std::vector<std::string> rowIds;
+			rowIds.reserve(rowCount);
+			const auto addRowId = [&rowIds](uint32_t kind, const char* key, const char* name)
+			{
+				rowIds.push_back(std::to_string(kind) + ':' + (key[0] ? key : name));
+			};
+			for (int index = 0; index < itemCount; ++index)
+			{
+				if (listed)
+				{
+					const GoToSearchRow& item = answers->items[index].row;
+					addRowId(item.kind, item.key, item.displayName);
+				}
+				else
+					addRowId(GOTO_KIND_ITEM, recipes[index]->output.uniqueItemName.c_str(), recipes[index]->displayName.c_str());
+			}
+			for (const CodexRecipes::BuildingGroup* group : buildings)
+				addRowId(GOTO_KIND_MAP, "", group->displayName.c_str());
+
+			// A picked row stays on its item. Until the player picks one (-1), or
+			// when the picked one is gone, the highlight is on the first row that
+			// opens something.
+			if (g_searchHighlight >= 0)
+				g_searchHighlight = CodexSearchRows::FindRow(rowIds, g_searchHighlight, g_searchHighlightId);
 			int highlight = g_searchHighlight;
 			if (highlight < 0 || nextOpening(highlight, 1) != highlight)
 				highlight = nextOpening(0, 1);
@@ -1825,6 +1851,10 @@ namespace CodexUI
 
 				++index;
 			}
+
+			// The arrows or the mouse may have picked another row.
+			if (g_searchHighlight >= 0 && g_searchHighlight < rowCount)
+				g_searchHighlightId = rowIds[g_searchHighlight];
 
 			if (answers && answers->problem[0])
 				imgui->TextDisabled(answers->problem);
