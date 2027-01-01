@@ -3334,13 +3334,17 @@ namespace CodexUI
 				PinAnchor& other = g_pinSettings.anchors[cascade ? 0 : 1];
 				if (other.set)
 				{
-					if (mirror)
-						other.x = std::clamp(1.0f - other.x - sizes[0].w / to.screenW, 0.0f, 1.0f);
-					else
-						other = PinAnchor{};
+					CodexPinLayout::MirrorSpot(other, mirror, sizes[0].w / to.screenW);
 					WritePinAnchor(!cascade, other);
 				}
 				g_pinReanchor = true;
+			}
+			// Held pins have no window to move: only their saved spot.
+			if (!g_held.empty())
+			{
+				for (HeldPin& pin : g_held)
+					CodexPinLayout::MirrorSpot(pin.spot, mirror, sizes[0].w / to.screenW);
+				CommitPinFreeAnchors();
 			}
 			ArmPinGlide();
 		}
@@ -3358,14 +3362,7 @@ namespace CodexUI
 			if (!mirror)
 				g_pinHandPlaced = false;
 			const float width = g_displayW > 0.0f ? g_pinAnchoredLeadW / g_displayW : 0.0f;
-			auto move = [&](PinAnchor& anchor) {
-				if (!anchor.set)
-					return;
-				if (mirror)
-					anchor.x = std::clamp(1.0f - anchor.x - width, 0.0f, 1.0f);
-				else
-					anchor = PinAnchor{};
-			};
+			auto move = [&](PinAnchor& anchor) { CodexPinLayout::MirrorSpot(anchor, mirror, width); };
 			for (int arrangement = 0; arrangement < 2; ++arrangement)
 			{
 				move(g_pinSettings.anchors[arrangement]);

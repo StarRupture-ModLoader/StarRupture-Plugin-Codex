@@ -1580,6 +1580,26 @@ int main()
 			"nothing in flight publishes after a clear", "");
 	}
 
+	// A saved spot on an edge switch, which is all a held pin has.
+	{
+		struct Spot
+		{
+			float x = 0.0f, y = 0.0f;
+			bool set = false;
+		};
+		Spot spot{ 0.1f, 0.3f, true };
+		MirrorSpot(spot, true, 0.2f);
+		Check(spot.set && std::fabs(spot.x - 0.7f) < 0.001f && spot.y == 0.3f, "a mirrored spot keeps its distance from the edge", "");
+		Spot near{ 0.95f, 0.3f, true };
+		MirrorSpot(near, true, 0.2f);
+		Check(near.x == 0.0f, "a mirrored spot stays on screen", "");
+		MirrorSpot(spot, false, 0.2f);
+		Check(!spot.set && spot.x == 0.0f && spot.y == 0.0f, "a switch to or from Top forgets the spot", "");
+		Spot unset{ 0.1f, 0.3f, false };
+		MirrorSpot(unset, true, 0.2f);
+		Check(unset.x == 0.1f, "an unset spot is left alone", "");
+	}
+
 	printf("\n%d checks, %d failed\n", g_checks, g_failed);
 	return g_failed == 0 ? 0 : 1;
 }

@@ -464,6 +464,20 @@ namespace CodexPinLayout
 		SpawnAll(centered, sizes, count, at);
 	}
 
+	// A saved spot, in screen fractions, when the pin edge changes: moved to its
+	// mirror image, or forgotten when the new edge has no equivalent. `width` is
+	// the pin's, as a fraction of the screen.
+	template <class Anchor>
+	void MirrorSpot(Anchor& anchor, bool mirror, float width)
+	{
+		if (!anchor.set)
+			return;
+		if (mirror)
+			anchor.x = std::clamp(1.0f - anchor.x - width, 0.0f, 1.0f);
+		else
+			anchor = Anchor{};
+	}
+
 	// Pins that move on their own (a pin added or removed, a layout switch,
 	// Clear, Arrange) ease from where they were to their new spot over this
 	// long, in seconds.
