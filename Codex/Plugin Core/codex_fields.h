@@ -81,6 +81,9 @@ namespace CodexFields
 	// UCrBuildingData's unique name (the game's spelling), which the search
 	// results' building checkboxes hand to Go to item. Found by name too, so a
 	// miss only leaves buildings without a checkbox.
+	// Read by the dev-build tooltip log only.
+	inline PluginLazyField<SDK::UUserWidget*> TooltipPrompt{ "TooltipPrompt" };      // the game's own action prompt
+	inline PluginLazyField<SDK::UPanelSlot*>  WidgetSlot{ "Slot" };                  // UWidget
 	inline PluginLazyField<SDK::FName> BuildingUniqueName{ "BuldingUniqueName" };
 
 	// The SDK's helpers, under the names the plugin uses.

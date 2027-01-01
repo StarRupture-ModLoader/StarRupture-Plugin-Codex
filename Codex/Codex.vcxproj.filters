@@ -86,6 +86,12 @@
     <ClInclude Include="UI\game_tooltip_pin.h">
       <Filter>UI</Filter>
     </ClInclude>
+    <ClInclude Include="UI\tooltip_watch.h">
+      <Filter>UI</Filter>
+    </ClInclude>
+    <ClInclude Include="UI\tooltip_probe.h">
+      <Filter>UI</Filter>
+    </ClInclude>
     <ClInclude Include="UI\key_binding.h">
       <Filter>UI</Filter>
     </ClInclude>
@@ -138,6 +144,12 @@
       <Filter>UI</Filter>
     </ClCompile>
     <ClCompile Include="UI\game_tooltip_pin.cpp">
+      <Filter>UI</Filter>
+    </ClCompile>
+    <ClCompile Include="UI\tooltip_watch.cpp">
+      <Filter>UI</Filter>
+    </ClCompile>
+    <ClCompile Include="UI\tooltip_probe.cpp">
       <Filter>UI</Filter>
     </ClCompile>
 

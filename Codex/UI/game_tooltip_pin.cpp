@@ -7,6 +7,8 @@
 #include "Plugin Core/Config/plugin_config.h"
 #include "Plugin Core/codex_fields.h"
 #include "UI/key_binding.h"
+#include "UI/tooltip_watch.h"
+#include "UI/tooltip_probe.h"
 
 #include "ChimeraUI_classes.hpp"
 #include "object_ref.h"
@@ -348,6 +350,18 @@ namespace CodexTooltipPin
 		return g_uiState.load(std::memory_order_relaxed);
 	}
 
+	std::vector<SDK::UUserWidget*> ShownTooltips()
+	{
+		return Observe().shown;
+	}
+
+	std::string TooltipItem(SDK::UUserWidget* tooltip)
+	{
+		IPluginHooks* hooks = GetHooks();
+		IPluginObjectProperties* properties = hooks ? hooks->ObjectProperties : nullptr;
+		return properties ? TooltipTitle(properties, tooltip) : std::string();
+	}
+
 	void Init(IPluginSelf* self)
 	{
 		if (!self->hooks->Input || !self->hooks->UI)
@@ -359,6 +373,10 @@ namespace CodexTooltipPin
 		g_keysLive = true;
 		g_pinKeyBinding.Bind(CodexConfig::Config::GetGamePinKey());
 		g_plannerKeyBinding.Bind(CodexConfig::Config::GetGamePlannerKey());
+
+#ifdef CODEX_DEV_BUILD
+		CodexTooltipProbe::Start();
+#endif
 	}
 
 	void RebindKey(const char* key, const char* combo)
@@ -373,10 +391,12 @@ namespace CodexTooltipPin
 	}
 
 	// On the game thread, from the engine tick.
-	void Tick(float /*deltaSeconds*/)
+	void Tick(float deltaSeconds)
 	{
 		if (!CodexFields::RecipeCodex.On())
 			return;
+
+		CodexTooltipWatch::Tick(deltaSeconds, (UIState() & kCursorUpBit) != 0);
 
 		const std::string askedItem = TakePlannerAsk();
 		if (!askedItem.empty())
@@ -399,6 +419,7 @@ namespace CodexTooltipPin
 	void Shutdown(IPluginSelf* self)
 	{
 		g_uiState.store(0, std::memory_order_relaxed);
+		CodexTooltipWatch::SetConsumer(nullptr);
 		TakePlannerAsk();
 
 		if (self && self->hooks->Input && self->hooks->UI)

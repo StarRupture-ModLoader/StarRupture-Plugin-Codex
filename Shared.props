@@ -49,6 +49,13 @@
     </ClCompile>
   </ItemDefinitionGroup>
 
+  <!-- CODEX_DEV_BUILD: a local or -dev labelled build. Adds the tooltip log. -->
+  <ItemDefinitionGroup Condition="'$(ModLoaderBuildTag)' == '' Or $(ModLoaderBuildTag.Contains('-dev'))">
+    <ClCompile>
+      <PreprocessorDefinitions>CODEX_DEV_BUILD;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+  </ItemDefinitionGroup>
+
   <!-- PLUGIN_GAME_BUILT_CL: the game build this plugin's own candidate rows are for.
        CI or tools\sr-update.ps1 can pass /p:PluginGameBuiltCL=<CL> instead. See
        PluginGameBuild.props in the Plugin SDK. -->

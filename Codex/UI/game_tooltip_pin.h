@@ -3,6 +3,14 @@
 #include "plugin_interface.h"
 #include "UI/pin_layout.h"
 
+#include <string>
+#include <vector>
+
+namespace SDK
+{
+	class UUserWidget;
+}
+
 // Pinning from the game's own menus (recipe station, company delivery panel,
 // machine menus). While the game's item tooltip is open, the pin key
 // (right-click by default, set in the config) pins the recipe that makes the
@@ -34,5 +42,12 @@ namespace CodexTooltipPin
 	// kUIStateMask are kept current. Safe from any thread.
 	uint64_t UIState();
 	void Tick(float deltaSeconds);
+
+	// The item tooltips on screen, from the engine's widget search. Game thread
+	// only, and the pointers are good for this tick only.
+	std::vector<SDK::UUserWidget*> ShownTooltips();
+	// The item name in the header of a tooltip ShownTooltips gave this tick, or
+	// empty when it cannot be read. Game thread only.
+	std::string TooltipItem(SDK::UUserWidget* tooltip);
 	void Shutdown(IPluginSelf* self);
 }
