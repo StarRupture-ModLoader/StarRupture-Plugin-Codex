@@ -68,6 +68,19 @@ namespace CodexUI
 		std::atomic<bool> g_escapeCloses{ true };
 		std::mutex        g_gamePinMutex;
 		std::string       g_gamePinItem;
+		std::string       g_gamePinName;
+
+		// The note a refused pin click puts on screen, in a widget of its own that
+		// is shown only while there is one. Any thread hands the text over in
+		// g_noteAsked; the rest belongs to the render thread.
+		WidgetHandle      g_noteWidget = nullptr;
+		PluginWidgetDesc  g_noteDesc{};
+		std::mutex        g_noteMutex;
+		std::string       g_noteAsked;
+		std::string       g_noteText;
+		double            g_noteStart = 0.0;
+		float             g_noteX = 0.0f;
+		float             g_noteY = 0.0f;
 
 		// The saved pin set as last read or written, one key per slot, kept so
 		// Clear on the config page, which empties the values, can put them back
@@ -192,7 +205,9 @@ namespace CodexUI
 			Full           // every pin slot is in use
 		};
 		PinVerdict JudgePin(const std::string& uniqueItemName, void*& recipe);
-		void RightClickPin(IModLoaderImGui* imgui, const std::string& uniqueItemName, void* recipe);
+		void RightClickPin(IModLoaderImGui* imgui, const std::string& uniqueItemName, void* recipe,
+			bool fromGame = false, const std::string& shownName = std::string());
+		void RenderPinNote(IModLoaderImGui* imgui);
 
 
 		bool AnyPinHeld();
@@ -203,13 +218,8 @@ namespace CodexUI
 		{
 			switch (verdict)
 			{
-			case PinVerdict::Full:
-				if (HeldPinsFillSlots())
-					return "All pin slots are in use by saved pins with no recipe right now. Use the Close all pins button on the Recipe tab.";
-				return AnyPinHeld()
-					? "All pin slots are in use, some by saved pins with no recipe right now. Unpin one, or hold Ctrl and click a pin's X button to close all."
-					: "All pin slots are in use - unpin a recipe first.";
-			case PinVerdict::AlreadyPinned: return "Already pinned.";
+			case PinVerdict::Full:          return CodexPinRefusal::FullTip(HeldPinsFillSlots(), AnyPinHeld());
+			case PinVerdict::AlreadyPinned: return CodexPinRefusal::kAlreadyPinnedTip;
 			default:                        return nullptr;
 			}
 		}
@@ -406,12 +416,14 @@ namespace CodexUI
 			ApplyTuckKey(tuckPresses);
 
 			std::string gamePin;
+			std::string gamePinName;
 			{
 				std::lock_guard<std::mutex> lock(g_gamePinMutex);
 				gamePin.swap(g_gamePinItem);
+				gamePinName.swap(g_gamePinName);
 			}
 			if (!gamePin.empty())
-				RightClickPin(imgui, gamePin, nullptr);
+				RightClickPin(imgui, gamePin, nullptr, true, gamePinName);
 
 			if (g_closeRender.exchange(false))
 				CloseDetailNow();
@@ -2931,25 +2943,72 @@ namespace CodexUI
 			return HasFreePinSlot() ? PinVerdict::Pin : PinVerdict::Full;
 		}
 
-		// A right-click pin, from a row or the game's tooltip key. The pins come
-		// back out first if tucked, so the player sees the result or the refusal,
-		// and a refusal is logged once per click.
-		void RightClickPin(IModLoaderImGui* imgui, const std::string& uniqueItemName, void* recipe)
+		// The item's shown name as the recipe list has it, or empty.
+		std::string ItemDisplayName(const std::string& uniqueItemName)
 		{
-			const PinVerdict ask = JudgePin(uniqueItemName, recipe);
-			if (ask == PinVerdict::NoRecipe)
+			const auto catalogue = CodexRecipes::GetCatalogue();
+			if (!catalogue)
+				return {};
+			for (const CodexRecipes::RecipeInfo& recipe : catalogue->recipes)
 			{
-				LOG_INFO("CodexUI: right-click pin of '%s' ignored: no recipe makes it.", uniqueItemName.c_str());
-				return;
+				if (recipe.output.uniqueItemName == uniqueItemName)
+					return recipe.output.displayName;
+				for (const CodexRecipes::RecipeItemRef& input : recipe.inputs)
+					if (input.uniqueItemName == uniqueItemName)
+						return input.displayName;
 			}
+			return {};
+		}
 
-			if (AnyPinned())
+		void ShowPinNote(std::string text)
+		{
+			if (!g_self || !g_self->hooks->UI || !g_noteWidget)
+				return;
+
+			{
+				std::lock_guard<std::mutex> lock(g_noteMutex);
+				g_noteAsked = std::move(text);
+			}
+			g_self->hooks->UI->SetWidgetVisible(g_noteWidget, true);
+		}
+
+		void LogPinRefused(CodexPinRefusal::Reason reason, const std::string& name)
+		{
+			LOG_INFO("CodexUI: pin refused: '%s' - %s.", CodexPinRefusal::ItemName(name).c_str(),
+				CodexPinRefusal::LogReason(reason));
+		}
+
+		// A right-click pin, from a row or the game's tooltip key (`fromGame`). The
+		// pins come back out first if tucked, so the player sees the result or the
+		// refusal, and a refusal is logged once per click. A row's hover text
+		// already says "already pinned" and "slots full", so from a row neither
+		// gets the on-screen note as well.
+		void RightClickPin(IModLoaderImGui* imgui, const std::string& uniqueItemName, void* recipe,
+			bool fromGame, const std::string& shownName)
+		{
+			using CodexPinRefusal::Reason;
+
+			const PinVerdict ask = JudgePin(uniqueItemName, recipe);
+			Reason refused = ask == PinVerdict::NoRecipe ? Reason::NoRecipe
+				: ask == PinVerdict::AlreadyPinned ? Reason::AlreadyPinned
+				: ask == PinVerdict::Full ? Reason::SlotsFull
+				: Reason::None;
+
+			if (ask != PinVerdict::NoRecipe && AnyPinned())
 				UntuckNow();
 			if (ask == PinVerdict::Pin)
+			{
 				PinRecipe(imgui, recipe);
-			else
-				LOG_INFO("CodexUI: right-click pin of '%s' refused: %s.", uniqueItemName.c_str(),
-					ask == PinVerdict::Full ? "all pin slots are in use" : "already pinned");
+				if (!IsPinned(recipe))
+					refused = Reason::Failed;
+			}
+			if (refused == Reason::None)
+				return;
+
+			const std::string name = shownName.empty() ? ItemDisplayName(uniqueItemName) : shownName;
+			LogPinRefused(refused, name);
+			if (fromGame || refused == Reason::NoRecipe || refused == Reason::Failed)
+				ShowPinNote(CodexPinRefusal::NoteText(refused, name, HeldPinsFillSlots(), AnyPinHeld()));
 		}
 
 		bool AnyPinHeld()
@@ -3952,6 +4011,69 @@ namespace CodexUI
 		constexpr int kColButtonHovered = 22;
 		constexpr int kColButtonActive  = 23;
 
+		// By the cursor, where the click was, inside the screen edges. Drawn on the
+		// foreground list so it shows over a game menu and takes no input.
+		void RenderPinNote(IModLoaderImGui* imgui)
+		{
+			const bool on = CodexFields::RecipeCodex.On();
+			{
+				std::lock_guard<std::mutex> lock(g_noteMutex);
+				if (on && !g_noteAsked.empty())
+				{
+					g_noteText = std::move(g_noteAsked);
+					g_noteStart = imgui->GetTime();
+					imgui->GetMousePos(&g_noteX, &g_noteY);
+				}
+				g_noteAsked.clear();
+			}
+
+			const float alpha = on && !g_noteText.empty()
+				? CodexPinRefusal::NoteAlpha(imgui->GetTime() - g_noteStart) : 0.0f;
+			if (alpha <= 0.0f)
+			{
+				g_noteText.clear();
+				if (g_self && g_self->hooks->UI && g_noteWidget)
+				{
+					g_self->hooks->UI->SetWidgetVisible(g_noteWidget, false);
+					// Looked at after the hide: a note asked for meanwhile shows it again.
+					std::lock_guard<std::mutex> lock(g_noteMutex);
+					if (!g_noteAsked.empty())
+						g_self->hooks->UI->SetWidgetVisible(g_noteWidget, true);
+				}
+				return;
+			}
+
+			float screenW = 0.0f, screenH = 0.0f;
+			imgui->GetDisplaySize(&screenW, &screenH);
+			const float font = imgui->GetFontSize();
+			const float pad = font * 0.5f;
+			const auto width = [imgui](const std::string& text)
+			{
+				float w = 0.0f, h = 0.0f;
+				imgui->CalcTextSize(text.c_str(), &w, &h, false, -1.0f);
+				return w;
+			};
+			const auto lines = CodexPinRefusal::WrapWords(g_noteText,
+				(std::min)(font * 28.0f, screenW - pad * 2.0f), width);
+
+			float textW = 0.0f;
+			for (const std::string& line : lines)
+				textW = (std::max)(textW, width(line));
+			const float lineH = imgui->GetTextLineHeight();
+			const float w = textW + pad * 2.0f;
+			const float h = lineH * static_cast<float>(lines.size()) + pad * 2.0f;
+			// Below and right of the cursor, clear of the pointer itself.
+			const float x = (std::max)(0.0f, (std::min)(g_noteX + font, screenW - w));
+			const float y = (std::max)(0.0f, (std::min)(g_noteY + font * 1.5f, screenH - h));
+
+			const PluginDrawList dl = imgui->GetForegroundDrawList();
+			imgui->DL_AddRectFilled(dl, x, y, x + w, y + h, imgui->GetColorU32FromCol(kColWindowBg, alpha), 0.0f, 0);
+			imgui->DL_AddRect(dl, x, y, x + w, y + h, imgui->GetColorU32FromCol(kColBorder, alpha), 0.0f, 0, 1.0f);
+			const unsigned int ink = imgui->GetColorU32FromCol(kColText, alpha);
+			for (size_t i = 0; i < lines.size(); ++i)
+				imgui->DL_AddText(dl, x + pad, y + pad + lineH * static_cast<float>(i), ink, lines[i].c_str());
+		}
+
 		// Where a pinned window's title bar holds its buttons: the first ends at
 		// `right`, where ImGui puts a window's own close button (widget windows are
 		// begun without p_open, so they have none), the next one to its left. Each
@@ -4685,7 +4807,13 @@ namespace CodexUI
 			{
 				std::lock_guard<std::mutex> lock(g_gamePinMutex);
 				g_gamePinItem.clear();
+				g_gamePinName.clear();
 			}
+			{
+				std::lock_guard<std::mutex> lock(g_noteMutex);
+				g_noteAsked.clear();
+			}
+			g_noteText.clear();
 		}
 	}
 
@@ -4749,6 +4877,14 @@ namespace CodexUI
 		if (g_closerWidget)
 			self->hooks->UI->SetWidgetVisible(g_closerWidget, false);
 
+		// The closer's window again: it draws on the foreground list, not in it.
+		g_noteDesc.name        = "##CodexPinNote";
+		g_noteDesc.renderFn    = &RenderPinNote;
+		g_noteDesc.windowHints = &g_closerHints;
+		g_noteWidget = self->hooks->UI->RegisterWidget(&g_noteDesc);
+		if (g_noteWidget)
+			self->hooks->UI->SetWidgetVisible(g_noteWidget, false);
+
 		CodexConfig::Config::GetSearchBoxPos(g_searchSavedX, g_searchSavedY);
 		g_searchSavedWidth = CodexConfig::Config::GetSearchBoxWidth();
 		g_escapeCloses.store(CodexConfig::Config::GetEscapeCloses(), std::memory_order_relaxed);
@@ -4783,16 +4919,29 @@ namespace CodexUI
 			g_self->hooks->UI->SetWidgetVisible(g_closerWidget, true);
 	}
 
-	void PinProductOf(const std::string& uniqueItemName)
+	void PinProductOf(const std::string& uniqueItemName, const std::string& name)
 	{
-		if (!g_self || !g_self->hooks->UI || !g_closerWidget || uniqueItemName.empty())
+		if (!g_self || !g_self->hooks->UI || uniqueItemName.empty())
 			return;
+		if (!g_closerWidget)
+		{
+			RefusePin(CodexPinRefusal::Reason::Failed, name);
+			return;
+		}
 
 		{
 			std::lock_guard<std::mutex> lock(g_gamePinMutex);
 			g_gamePinItem = uniqueItemName;
+			g_gamePinName = name;
 		}
 		g_self->hooks->UI->SetWidgetVisible(g_closerWidget, true);
+	}
+
+	void RefusePin(CodexPinRefusal::Reason reason, const std::string& name)
+	{
+		LogPinRefused(reason, name);
+		if (CodexPinRefusal::OnScreen(reason))
+			ShowPinNote(CodexPinRefusal::NoteText(reason, name));
 	}
 
 	void Shutdown(IPluginSelf* self)
@@ -4811,6 +4960,11 @@ namespace CodexUI
 		{
 			self->hooks->UI->UnregisterWidget(g_closerWidget);
 			g_closerWidget = nullptr;
+		}
+		if (g_noteWidget)
+		{
+			self->hooks->UI->UnregisterWidget(g_noteWidget);
+			g_noteWidget = nullptr;
 		}
 
 		g_searchKeyBinding.Unbind();

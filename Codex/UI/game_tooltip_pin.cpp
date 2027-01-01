@@ -66,15 +66,18 @@ namespace CodexTooltipPin
 		// title, and by its icon where the title is unreadable or names more than
 		// one item. A title naming no product (a raw resource) gives nothing, so
 		// an icon it shares with a product cannot pin that product. Empty when
-		// that leaves anything but exactly one. The icons are compared by image
-		// id, 0 meaning unknown.
-		std::string MatchProduct(const std::string& title, uint32_t image)
+		// that leaves anything but exactly one, with `why` set to the reason. The
+		// icons are compared by image id, 0 meaning unknown.
+		std::string MatchProduct(const std::string& title, uint32_t image, CodexPinRefusal::Reason& why)
 		{
 			std::vector<std::string> byName;
 			std::vector<std::string> byIcon;
 			const auto catalogue = CodexRecipes::GetCatalogue();
 			if (!catalogue)
+			{
+				why = CodexPinRefusal::Reason::NotLoaded;
 				return std::string();
+			}
 			for (const CodexRecipes::RecipeInfo& recipe : catalogue->recipes)
 			{
 				const std::string& item = recipe.output.uniqueItemName;
@@ -95,7 +98,16 @@ namespace CodexTooltipPin
 					both.push_back(item);
 
 			const std::vector<std::string>& picked = title.empty() ? byIcon : both;
-			return picked.size() == 1 ? picked.front() : std::string();
+			if (picked.size() == 1)
+				return picked.front();
+
+			if (byName.size() > 1 || (title.empty() && byIcon.size() > 1))
+				why = CodexPinRefusal::Reason::Ambiguous;
+			else if (title.empty())
+				why = CodexPinRefusal::Reason::Unreadable;
+			else
+				why = CodexPinRefusal::Reason::NoRecipe;
+			return std::string();
 		}
 
 
@@ -178,60 +190,51 @@ namespace CodexTooltipPin
 		}
 
 		// What the pin or the planner key would act on: the product's unique name
-		// and the name the tooltip shows for it. Empty when there is none.
+		// and the name the tooltip shows for it. With a tooltip up that gives no
+		// product, `item` is empty and `refused` says why.
 		struct Target
 		{
 			std::string item;
 			std::string title;
+			CodexPinRefusal::Reason refused = CodexPinRefusal::Reason::None;
 		};
 
-		// The item the pin would act on given what is open, or empty when it
-		// would do nothing: no tooltip open, it belongs to an inventory slot, or
-		// what it shows is not something a recipe makes.
+		// The item to act on given what is open. With no tooltip open there is
+		// nothing to act on and nothing refused.
 		Target PinTarget(IPluginObjectProperties* properties, const Observation& seen)
 		{
+			using CodexPinRefusal::Reason;
+
 			if (seen.shown.empty())
 			{
 				LOG_DEBUG("CodexTooltipPin: no item tooltip is open.");
 				return {};
 			}
+			if (!properties)
+				return { {}, {}, Reason::Unreadable };
 
-			const std::string slot = OpenInventorySlot(properties);
-			if (!slot.empty())
-			{
-				LOG_DEBUG("CodexTooltipPin: the tooltip is an inventory slot's ('%s'), where right-click is the game's own; nothing pinned.", slot.c_str());
-				return {};
-			}
+			if (!OpenInventorySlot(properties).empty())
+				return { {}, TooltipTitle(properties, seen.shown.front()), Reason::InventorySlot };
+			if (!CodexRecipes::IsReady())
+				return { {}, TooltipTitle(properties, seen.shown.front()), Reason::NotLoaded };
 
 			Target found;
+			Target refused;
 			for (SDK::UUserWidget* tooltip : seen.shown)
 			{
 				const std::string title = TooltipTitle(properties, tooltip);
-				const std::string item = MatchProduct(title, TooltipImage(properties, tooltip));
+				Reason why = Reason::None;
+				const std::string item = MatchProduct(title, TooltipImage(properties, tooltip), why);
 				if (item.empty())
 				{
-					LOG_INFO("CodexTooltipPin: the tooltip's item '%s' is not one a recipe makes; nothing pinned.", title.c_str());
+					refused = { {}, title, why };
 					continue;
 				}
 				if (!found.item.empty() && found.item != item)
-				{
-					LOG_INFO("CodexTooltipPin: %d item tooltips are up at once; nothing pinned.", static_cast<int>(seen.shown.size()));
-					return {};
-				}
+					return { {}, {}, Reason::SeveralTooltips };
 				found = { item, title };
 			}
-			return found;
-		}
-
-		// The item in the game's open item tooltip, or empty.
-		Target ReadOpenTarget()
-		{
-			IPluginHooks* hooks = GetHooks();
-			IPluginObjectProperties* properties = hooks ? hooks->ObjectProperties : nullptr;
-			if (!properties)
-				return {};
-
-			return PinTarget(properties, Observe());
+			return found.item.empty() ? refused : found;
 		}
 
 		// ---- The hint: "Pin to Codex" and "Open in Planner" rows in the tooltip's body ----
@@ -666,19 +669,21 @@ namespace CodexTooltipPin
 
 		// Runs from the game's window messages, on the game thread and before
 		// the game handles the click, which may close the tooltip. So the item
-		// is read here, and only its name is handed on.
+		// is read here, and only its names are handed on.
 		Target ReadTarget()
 		{
-			if (!CodexRecipes::IsReady())
-				return {};
+			bool tooltipUp = false;
 			try
 			{
-				return ReadOpenTarget();
+				const Observation seen = Observe();
+				tooltipUp = !seen.shown.empty();
+				IPluginHooks* hooks = GetHooks();
+				return PinTarget(hooks ? hooks->ObjectProperties : nullptr, seen);
 			}
 			catch (...)
 			{
 				LOG_WARN("CodexTooltipPin: reading the open tooltip failed.");
-				return {};
+				return { {}, {}, tooltipUp ? CodexPinRefusal::Reason::Unreadable : CodexPinRefusal::Reason::None };
 			}
 		}
 
@@ -700,11 +705,16 @@ namespace CodexTooltipPin
 				return;
 
 			const Target target = ReadTarget();
+			if (target.refused != CodexPinRefusal::Reason::None)
+			{
+				CodexUI::RefusePin(target.refused, target.title);
+				return;
+			}
 			if (target.item.empty())
 				return;
 
-			LOG_INFO("CodexTooltipPin: pin asked for '%s' from the game's tooltip (refused, and logged, if a pin already makes it or every slot is in use).", target.item.c_str());
-			CodexUI::PinProductOf(target.item);
+			LOG_INFO("CodexTooltipPin: pin asked for '%s' from the game's tooltip.", target.item.c_str());
+			CodexUI::PinProductOf(target.item, target.title);
 		}
 
 		// The item the planner key was asked to open; the browser is started from
@@ -731,7 +741,12 @@ namespace CodexTooltipPin
 
 			const Target target = ReadTarget();
 			if (target.item.empty())
+			{
+				if (target.refused != CodexPinRefusal::Reason::None)
+					LOG_INFO("CodexTooltipPin: planner not opened for '%s': %s.",
+						CodexPinRefusal::ItemName(target.title).c_str(), CodexPinRefusal::LogReason(target.refused));
 				return;
+			}
 
 			LOG_INFO("CodexTooltipPin: planner asked for '%s' from the game's tooltip.", target.item.c_str());
 			std::lock_guard<std::mutex> lock(g_plannerAskLock);

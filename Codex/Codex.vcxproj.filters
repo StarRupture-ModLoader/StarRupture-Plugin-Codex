@@ -89,6 +89,9 @@
     <ClInclude Include="UI\key_binding.h">
       <Filter>UI</Filter>
     </ClInclude>
+    <ClInclude Include="UI\pin_refusal.h">
+      <Filter>UI</Filter>
+    </ClInclude>
 
     <!-- SDK (header resolved via $(PluginSDKInclude) in Shared.props) -->
     <ClInclude Include="$(PluginSDKInclude)\plugin_interface.h">

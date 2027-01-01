@@ -3,6 +3,7 @@
 // gap (Codex/UI/pin_layout.h), so no game and no ImGui are needed.
 #include "Recipes/codex_recipes.h"
 #include "UI/pin_layout.h"
+#include "UI/pin_refusal.h"
 #include "UI/pin_set.h"
 
 #include <cmath>
@@ -1608,6 +1609,24 @@ int main()
 		Check(CodexSearchRows::FindRow(ids, 7, "1:Smelter") == 2, "a shorter list still finds the item", "");
 		Check(CodexSearchRows::FindRow(ids, 1, "0:Rod") == -1 && CodexSearchRows::FindRow({}, 0, "0:Wire") == -1,
 			"an item that is gone has no row", "");
+	}
+
+	// What a refused pin click says, and for how long.
+	{
+		using CodexPinRefusal::Reason;
+		Check(CodexPinRefusal::NoteText(Reason::NoRecipe, "Titanium Ore") == "Can't pin Titanium Ore: no recipe makes it",
+			"the note names the item and the reason", "");
+		Check(CodexPinRefusal::NoteText(Reason::Unreadable, "") == "Can't pin this item: the item couldn't be read",
+			"an unnamed item still gets a note", "");
+		Check(CodexPinRefusal::NoteText(Reason::SlotsFull, "Wire") == "Can't pin Wire: all pin slots are in use - unpin a recipe first.",
+			"full slots reuse the hover text", "");
+		Check(!CodexPinRefusal::OnScreen(Reason::InventorySlot) && !CodexPinRefusal::OnScreen(Reason::None)
+			&& CodexPinRefusal::OnScreen(Reason::Failed), "an inventory slot is only logged", "");
+		const auto lines = CodexPinRefusal::WrapWords("one two three", 7.0f,
+			[](const std::string& text) { return static_cast<float>(text.size()); });
+		Check(lines.size() == 2 && lines[0] == "one two" && lines[1] == "three", "a long note wraps between words", "");
+		Check(CodexPinRefusal::NoteAlpha(0.0) == 1.0f && std::fabs(CodexPinRefusal::NoteAlpha(1.75) - 0.5f) < 0.001f
+			&& CodexPinRefusal::NoteAlpha(2.0) == 0.0f, "the note fades out and ends after two seconds", "");
 	}
 
 	printf("\n%d checks, %d failed\n", g_checks, g_failed);

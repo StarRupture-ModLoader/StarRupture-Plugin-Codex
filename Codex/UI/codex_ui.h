@@ -1,6 +1,7 @@
 #pragma once
 
 #include "plugin_interface.h"
+#include "UI/pin_refusal.h"
 
 #include <string>
 
@@ -14,8 +15,13 @@ namespace CodexUI
 	void Tick();
 
 	// Pins the recipe that makes the item, as a right-click on it in a Codex
-	// window does. Any thread: the pin is made on the next rendered frame.
-	void PinProductOf(const std::string& uniqueItemName);
+	// window does. `name` is the item's shown name. Any thread: the pin is made on
+	// the next rendered frame.
+	void PinProductOf(const std::string& uniqueItemName, const std::string& name);
+
+	// A pin click that cannot make a pin: logs it and, unless the reason is a
+	// log-only one, shows a short note by the cursor. Any thread.
+	void RefusePin(CodexPinRefusal::Reason reason, const std::string& name);
 
 	void Shutdown(IPluginSelf* self);
 }
